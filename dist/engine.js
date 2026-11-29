@@ -53,6 +53,9 @@
     const validLesson = key => /^[1-9]\d*$/.test(key) && Number(key)<=dayCount;
     if (!obj(state) || state.version!==1 || !obj(state.cards) || !obj(state.completed) || !obj(state.notes) || !obj(state.settings)) return false;
     if (![20,25,30].includes(state.settings.minutes)) return false;
+    if (state.settings.autoPronounce!==undefined && typeof state.settings.autoPronounce!=='boolean') return false;
+    if (state.settings.speechRate!==undefined && ![.7,.85,1].includes(state.settings.speechRate)) return false;
+    if (state.settings.voiceURI!==undefined && (typeof state.settings.voiceURI!=='string'||state.settings.voiceURI.length>400)) return false;
     if (state.active!==null) {
       const a=state.active;
       if (!obj(a) || !Number.isInteger(a.day) || a.day<1 || a.day>dayCount || !Array.isArray(a.queue) || a.queue.length>100 || !Number.isInteger(a.index) || a.index<0 || a.index>a.queue.length || !safeNumber(a.seconds) || !safeNumber(a.typed) || !safeNumber(a.errors) || !safeNumber(a.attempts) || !safeNumber(a.recalls) || !safeNumber(a.correctRecalls) || typeof a.draft!=='string' || typeof a.input!=='string' || typeof a.assisted!=='boolean' || typeof a.missed!=='boolean' || typeof a.feedback!=='boolean') return false;

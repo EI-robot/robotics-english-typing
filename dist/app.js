@@ -1,7 +1,7 @@
 /* No network calls: lessons and progress work in this browser. */
 (function () {
   'use strict';
-  const D = window.CourseData, E = window.LearningEngine;
+  const D = window.CourseData, E = window.LearningEngine, P = window.Pronunciations;
   const $ = selector => document.querySelector(selector);
   const KEY = 'lexilab-engineering-english-v1';
   const byId = Object.fromEntries(D.items.map(item=>[item.id,item]));
@@ -9,6 +9,7 @@
   const escape = value => String(value).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let state = E.newState(), storageLocked = false, corruptRaw = null;
   let screen = 'course', paused = false, lastActivity = Date.now(), toastTimeout, routeRange=null;
+  let lastAutoSpeechKey=null, currentUtterance=null;
   try {
     const raw=localStorage.getItem(KEY);
     if (raw) {
@@ -34,6 +35,7 @@
   const clock = seconds => `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
   const active = () => state.active;
   function setView(view) {
+    stopSpeech();
     screen=view;
     document.querySelectorAll('[data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===view));
     $('#breadcrumb').textContent=({course:'我的课程 / 英语词汇',words:'我的课程 / 词汇手册',guide:'我的课程 / 学习方法',practice:'我的课程 / 打字练习',summary:'我的课程 / 本课记录'})[view];
@@ -106,16 +108,19 @@
     const translation=q.kind==='sentence'?item.translation:q.kind==='phrase'?`常用搭配：${item.meaning}`:'先读懂含义，再输入英文。';
     $('#main').innerHTML=`${lessonHeader(a)}<div class="progress-line" aria-label="本课进度"><span style="width:${a.index/a.queue.length*100}%"></span></div><div class="practice-layout"><section class="practice-card"><div class="practice-top"><span class="mode-label">${labels[q.kind]}</span><span>${a.index+1} / ${a.queue.length}</span></div><div class="meaning">${escape(item.meaning)}<span class="pos">${escape(item.pos)}</span></div><p class="context-meaning">${q.blind?'根据中文输入本课目标词或短语。想不起来时可以查看提示。':escape(translation)}</p><div id="target" class="target" lang="en"></div><label class="sr-only" for="typing">输入英文答案</label><input id="typing" class="typing-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="input-hint exercise-feedback" placeholder="${q.blind?'回忆英文，输入后按 Enter':'从这里开始输入，完成后按 Enter'}" value="${escape(a.input)}" ${a.feedback||paused?'disabled':''}><p class="input-hint" id="input-hint">${paused?'已暂停。点击“继续计时”恢复练习。':'Enter 检查答案 · 答对后再按 Enter 进入下一题 · 使用英文输入法'}</p><div class="exercise-feedback ${a.missed&&!a.feedback?'error':''}" id="exercise-feedback" role="status">${a.feedback?(q.blind?(a.assisted||a.missed?'已完成。这次计为需复习，明天再试。':'回忆正确！已经安排下一次复习。'):'输入正确。读一遍含义，再进入下一题。'):''}</div><div class="practice-actions"><div class="action-group"><button class="secondary" data-action="hint" ${!q.blind||a.assisted||a.feedback?'disabled':''}>查看英文</button><button class="text-button" data-action="speak" ${q.blind&&!a.assisted&&!a.feedback?'disabled':''}>听发音</button></div><button id="check" class="primary" data-action="check" ${paused?'disabled':''}>${a.feedback?'下一题':'检查答案'}</button></div><div class="learning-note" id="learning-note" ${q.blind&&!a.assisted&&!a.feedback?'hidden':''}>${escape(item.note)}</div><div id="keyboard" class="keyboard" aria-hidden="true"></div></section>${sidePanel(a)}</div>`;
     renderTarget();
+    mountPronunciation(item);
     $('#typing').addEventListener('input',onInput);
     $('#typing').addEventListener('paste',event=>{event.preventDefault();toast('打字练习请逐字输入；自己的写作可以粘贴。');});
     $('#typing').addEventListener('drop',event=>event.preventDefault());
     $('#typing').addEventListener('keydown',event=>{lastActivity=Date.now();if(event.key==='Enter'&&!event.isComposing){event.preventDefault();checkAnswer();}});
     if (!paused && !a.feedback) $('#typing').focus({preventScroll:true});
     if (a.feedback) $('#check').focus({preventScroll:true});
+    autoSpeak();
   }
   function renderTarget() {
     const a=active(), q=a.queue[a.index];
     const hidden=q.blind&&!a.assisted&&!a.feedback;
+    if ($('#phonetic')) $('#phonetic').hidden=hidden;
     $('#target').classList.toggle('blind',hidden);
     $('#target').innerHTML=hidden?'英文已隐藏 · 让大脑先试着回忆':Array.from(q.target).map((char,i)=>`<span class="${i<a.input.length?(char.toLowerCase()===a.input[i]?.toLowerCase()?'char-correct':'char-wrong'):i===a.input.length?'char-current':''}">${escape(char)}</span>`).join('');
     if ($('#keyboard')) {
@@ -141,7 +146,7 @@
   function checkAnswer() {
     const a=active(); if (!a || paused || a.index>=a.queue.length) return;
     lastActivity=Date.now();
-    if (a.feedback) { a.index++; a.input='';a.assisted=false;a.missed=false;a.feedback=false;save();renderPractice();return; }
+    if (a.feedback) { stopSpeech();a.index++; a.input='';a.assisted=false;a.missed=false;a.feedback=false;save();renderPractice();return; }
     const q=a.queue[a.index];
     if (!a.input.trim()) { toast('先输入你的答案；想不起来时可点击“查看英文”。');$('#typing').focus();return; }
     a.attempts++;
@@ -166,16 +171,60 @@
     $('[data-action="hint"]').disabled=true;$('[data-action="speak"]').disabled=false;
     $('#exercise-feedback').textContent='现在看着英文重新输入。这次会安排到明天复习。';
     $('#typing').focus();
+    autoSpeak();
   }
-  function speak() {
-    const a=active();if(!a||a.index>=a.queue.length)return;
-    const q=a.queue[a.index];if(q.blind&&!a.assisted&&!a.feedback)return;
-    if(!('speechSynthesis' in window)){toast('此浏览器不支持朗读，可用词典音频辅助练习。');return;}
-    if(!speechSynthesis.getVoices().some(v=>/^en/i.test(v.lang))){toast('尚未检测到英语语音，可在系统语音设置中添加英语语音后重试。');return;}
-    speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(q.target);utterance.lang='en-US';utterance.rate=.85;
-    utterance.onerror=()=>toast('语音暂不可用，打字练习可以继续。');speechSynthesis.speak(utterance);
+  function phoneticMarkup(item) {
+    const p=P[item.word], label={dictionary:'词典音标',composed:'分词参考',reviewed:'补充参考'}[p.source];
+    return `<span class="ipa" lang="en-US">${escape(p.ipa)}</span><small>美式 IPA · ${label}</small>`;
+  }
+  function mountPronunciation(item) {
+    const a=active(),q=a.queue[a.index],hidden=q.blind&&!a.assisted&&!a.feedback;
+    $('#target').insertAdjacentHTML('beforebegin',`<div id="phonetic" class="phonetic" ${hidden?'hidden':''}>${phoneticMarkup(item)}</div>`);
+    const replay=$('[data-action="speak"]');replay.textContent='重听发音';replay.className='secondary';
+    $('.practice-actions').insertAdjacentHTML('afterend',`<div class="audio-controls"><label><input type="checkbox" id="auto-pronounce" ${state.settings.autoPronounce!==false?'checked':''}>自动发音</label><label for="speech-rate">语速 <select id="speech-rate"><option value="0.7">慢速</option><option value="0.85">舒缓</option><option value="1">自然</option></select></label><label for="speech-voice">英语声音 <select id="speech-voice" aria-label="英语声音"></select></label></div><p id="audio-status" class="audio-status" role="status">使用设备上的英语语音；音标可离线查看。</p>`);
+    $('#speech-rate').value=String(state.settings.speechRate??.85);
+    $('#auto-pronounce').addEventListener('change',event=>{state.settings.autoPronounce=event.target.checked;save();stopSpeech();if(event.target.checked)autoSpeak();});
+    $('#speech-rate').addEventListener('change',event=>{state.settings.speechRate=Number(event.target.value);save();});
+    $('#speech-voice').addEventListener('change',event=>{state.settings.voiceURI=event.target.value;save();stopSpeech();autoSpeak();});
+    refreshVoices();
+  }
+  function englishVoices(){return 'speechSynthesis'in window?speechSynthesis.getVoices().filter(v=>/^en(?:-|_)/i.test(v.lang)):[];}
+  function refreshVoices(){
+    const select=$('#speech-voice');if(!select)return;
+    const voices=englishVoices();
+    select.innerHTML='<option value="">自动选择美式声音</option>'+voices.map(v=>`<option value="${escape(v.voiceURI)}">${escape(v.name)} (${escape(v.lang)})</option>`).join('');
+    select.value=voices.some(v=>v.voiceURI===state.settings.voiceURI)?state.settings.voiceURI:'';
+    if(!('speechSynthesis'in window))audioStatus('此浏览器不支持朗读。音标与打字练习仍可使用。');
+    else if(!voices.length)audioStatus('英语语音尚未就绪，加载后会自动尝试。若一直无声，请在系统中添加英语语音。');
+  }
+  function audioStatus(message){if($('#audio-status'))$('#audio-status').textContent=message;}
+  function stopSpeech(){
+    currentUtterance=null;lastAutoSpeechKey=null;
+    if('speechSynthesis'in window)speechSynthesis.cancel();
+  }
+  function visibleSpeechQuestion(){
+    const a=active();if(screen!=='practice'||paused||document.hidden||!a||a.index>=a.queue.length)return null;
+    const q=a.queue[a.index];return q.blind&&!a.assisted&&!a.feedback?null:q;
+  }
+  function utter(text){
+    if(!('speechSynthesis'in window)){toast('此浏览器不支持朗读，音标仍可查看。');return false;}
+    const voices=englishVoices();if(!voices.length){audioStatus('英语语音尚未就绪；加载后会重试，或安装系统英语语音后重听。');return false;}
+    const voice=voices.find(v=>v.voiceURI===state.settings.voiceURI)||voices.find(v=>/^en-US$/i.test(v.lang))||voices[0];
+    currentUtterance=null;speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);currentUtterance=u;u.voice=voice;u.lang=voice.lang;u.rate=state.settings.speechRate??.85;
+    audioStatus(`正在朗读 · ${voice.name}${/^en-US$/i.test(voice.lang)?'':'（当前为其他英语口音；音标采用美式）'}`);
+    u.onend=()=>{if(currentUtterance===u)audioStatus('已朗读，可以继续输入或重听。');};
+    u.onerror=event=>{if(currentUtterance!==u||['canceled','interrupted'].includes(event.error))return;audioStatus(event.error==='not-allowed'?'浏览器暂时阻止自动播放，请点击“重听发音”启用声音。':'语音暂不可用，请重听或更换英语声音。');};
+    try{speechSynthesis.speak(u);return true;}catch(error){audioStatus('语音未能启动，请点击重听或更换英语声音。');return false;}
+  }
+  function speak(){const q=visibleSpeechQuestion();if(q)utter(q.target);}
+  function autoSpeak(){
+    const q=visibleSpeechQuestion(),a=active();if(!q||state.settings.autoPronounce===false||a.feedback&&!q.blind)return;
+    const key=`${a.day}:${a.index}`;if(lastAutoSpeechKey===key)return;
+    if(utter(q.target))lastAutoSpeechKey=key;
   }
   function renderWriting() {
+    stopSpeech();
     const a=active(), day=dayOf(a.day);
     $('#main').innerHTML=`${lessonHeader(a)}<div class="progress-line"><span style="width:100%"></span></div><div class="practice-layout"><section class="practice-card"><div class="practice-top"><span class="mode-label">把词汇变成自己的表达</span><span>最后一步</span></div><h2 style="margin-top:28px">写几句，联系你的实际工作。</h2><p class="context-meaning">建议写 30 至 60 词；复习日可写 50 至 80 词。时间不足时，至少写 20 词并在下一次改进。</p><div class="prompt">${escape(a.reviewOnly?'选今天复习的 3 个词，写一段工程情境说明。':day.prompt)}</div><label for="writing">你的英文表达</label><textarea id="writing" class="writing" lang="en" spellcheck="true" maxlength="20000" ${paused?'disabled':''} placeholder="Start with a problem, explain your approach, and state one limitation.">${escape(a.draft)}</textarea><p class="input-hint" id="word-count"></p><div class="checklist">写完自检：<br>□ 至少使用 3 个目标词，搭配是否自然？<br>□ 结论的条件、变量或比较基准是否清楚？<br>□ 遮住材料后，还能解释句子的含义吗？</div><p class="input-hint">这里记录你的练习，不会自动判断语法或算法结论。可以把这段文字发给我继续批改。</p><div class="practice-actions"><button class="secondary" data-action="back">保存，下次继续</button><button class="primary" data-action="finish" ${paused?'disabled':''}>完成本次学习</button></div></section>${sidePanel(a)}</div>`;
     $('#writing').addEventListener('input',event=>{a.draft=event.target.value;state.notes[a.day]=a.draft;lastActivity=Date.now();save();updateWordCount();});
@@ -201,10 +250,11 @@
     const query=$('#word-search').value.trim().toLowerCase(), week=$('#week-filter').value, status=$('#status-filter').value;
     const today=E.dateKey();
     const filtered=D.items.filter(i=>(week==='all'||i.week===Number(week))&&(`${i.word} ${i.meaning} ${i.phrase} ${i.note} ${D.weeks[i.week-1].title}`).toLowerCase().includes(query)&&(status==='all'||status==='due'&&state.cards[i.id]?.due<=today||status==='learned'&&state.cards[i.id]||status==='new'&&!state.cards[i.id]));
-    $('#word-list').innerHTML=filtered.length?filtered.map(item=>`<article class="word-row"><div class="word-head"><small>第 ${item.week} 周 · 第 ${item.day} 天 · ${item.pos}</small><strong lang="en">${escape(item.word)}</strong><p>${escape(item.meaning)}</p>${state.cards[item.id]?`<span class="word-badge">${state.cards[item.id].due<=today?'待复习':'下次 '+state.cards[item.id].due}</span>`:''}</div><div class="word-detail"><p class="word-phrase" lang="en">${escape(item.phrase)}</p><p lang="en">${escape(item.sentence)}</p><p>${escape(item.translation)}</p><small>${escape(item.note)}</small></div></article>`).join(''):'<p class="empty">没有匹配的词，试试其他关键词或筛选条件。</p>';
+    $('#word-list').innerHTML=filtered.length?filtered.map(item=>`<article class="word-row"><div class="word-head"><small>第 ${item.week} 周 · 第 ${item.day} 天 · ${item.pos}</small><strong lang="en">${escape(item.word)}</strong><p>${escape(item.meaning)}</p><div class="phonetic word-phonetic">${phoneticMarkup(item)}</div><button class="text-button" data-action="speak-word" data-word="${escape(item.word)}">朗读单词</button>${state.cards[item.id]?`<span class="word-badge">${state.cards[item.id].due<=today?'待复习':'下次 '+state.cards[item.id].due}</span>`:''}</div><div class="word-detail"><p class="word-phrase" lang="en">${escape(item.phrase)}</p><p lang="en">${escape(item.sentence)}</p><p>${escape(item.translation)}</p><small>${escape(item.note)}</small></div></article>`).join(''):'<p class="empty">没有匹配的词，试试其他关键词或筛选条件。</p>';
   }
   function renderGuide() {
     $('#main').innerHTML=`<div class="guide"><div class="eyebrow">让每天的练习真正可持续</div><h1>每天 20 至 30 分钟，怎么学？</h1><section><h2>先从你的实际能力出发</h2><p>六级经历说明你有英语学习基础，但不能直接确定当前阅读、听力或主动表达水平。本课从熟词技术义、高频搭配和专业语境入手。如果前两天无提示回忆率超过 90%，把重点放在句子改写与限时表达；若低于 60%，先学 3 个词，剩余内容保留到下一次。</p><p>每课可以随时保存返回。20 分钟时减少扩展朗读，30 分钟时增加自己的表达，不用为了进度连学两课。</p></section><section><h2>25 分钟的标准节奏</h2><table class="schedule"><tbody><tr><td>5 分钟</td><td>复习到期词。先回忆，想不起来再看提示。</td></tr><tr><td>7 分钟</td><td>学习最多 5 个词，理解含义与搭配，逐字输入。</td></tr><tr><td>7 分钟</td><td>打出情境例句，读懂后改写其中一两句。</td></tr><tr><td>4 分钟</td><td>遮住英文回忆目标词，区分认识与会用。</td></tr><tr><td>2 分钟</td><td>写几句自己的表达，记录一项容易混淆的用法。</td></tr></tbody></table><p>时间是练习分配建议。计时器记录页面可见且最近 90 秒有操作时的时长；暂停、离开页面或长时间无操作不会持续计时。打完题目不一定等于用满时间，剩余时间用于朗读和改写。</p></section><section><h2>为什么不能只看着打</h2><p>看着英文输入训练拼写和键盘动作；遮住英文后从中文提取目标词，才考察回忆。因此，照打不增加记忆等级。每个新词先练单词、搭配与句子，最后再进入无提示回忆。</p><p>回忆答错或查看提示，会安排到明天再练。成功回忆后，间隔依次为 1、3、7、14、30 天；同一天重复成功不继续拉长间隔。这是便于执行的规则，不是对个人遗忘曲线的精确测量。</p><p>新词课先复习最多 10 个到期词；到期超过 20 个时会建议先完成最多 15 个复习。复习日从已练词中选最多 15 个，不额外添加新词。没按时学不必补双倍，接着完成下一课即可。</p></section><section><h2>每周检验会不会用</h2><p>每周最后两天用于复习与写作。自测时不看例句，选 5 个词写 50 至 80 词并朗读 60 秒。两次相隔至少 3 天的练习都能无提示回忆，且能在新句子中正确使用，可暂记为熟悉；不以一次打对判断掌握。</p><p>课程共有 ${D.items.length} 个目标项，分为 ${D.weeks.length} 周、${D.days.length} 课，涵盖工程、机器人与学习控制。部分是熟词或专业短语，完成课程不等于每个词都已熟练掌握。</p></section><section><h2>保存与使用</h2><p>课程无需账号。进度保存在当前浏览器，包含打字位置、词汇复习日期和写作。更换浏览器、网址或清理浏览数据后，记录不会自动同步；每周导出一次 JSON 备份，需要时导入。请只在一个标签页学习，避免多页同时覆盖进度。</p><p>发音使用浏览器及系统的英语语音，是否可用取决于设备；没有英语语音也可以完成打字练习。课程例句描述的是假想场景，实际机器人控制与实验结论需要另外验证。</p><div class="backup-actions"><button class="text-button" data-action="export">导出进度</button><button class="text-button" data-action="import">导入进度</button></div></section><section><h2>设计参考</h2><p>交互参考 <a href="https://www.edclub.com/zh/library/%E4%B9%A0%E5%AD%97%E4%B8%9B%E6%9E%97" target="_blank" rel="noreferrer">edclub 习字丛林</a>的课程分段与即时反馈，练习内容与界面独立制作。</p><p>把词汇放入有意义的场景、学习搭配并分散复习，参考 <a href="https://www.britishcouncil.org/voices-magazine/ten-ways-learn-new-words-language-learner" target="_blank" rel="noreferrer">British Council 的词汇学习建议</a>；后续主动回忆与重复使用，参考 <a href="https://www.teachingenglish.org.uk/professional-development/teachers/knowing-subject/remembering-vocabulary" target="_blank" rel="noreferrer">Remembering vocabulary</a>。每日词量、时间与复习间隔是本课的可调整安排。</p></section></div>`;
+    $('.guide').insertAdjacentHTML('beforeend',`<section><h2>音标与自动发音</h2><p>单词练习和词汇手册显示美式 IPA。词典条目标为“词典音标”，多词术语的单词组合标为“分词参考”，额外技术词和专名转写标为“补充参考”；它们不代表完整连读或唯一标准读法。</p><p>进入新题默认自动朗读；可关闭自动发音、调整语速、选择设备上的英语声音或点击“重听发音”。无提示回忆阶段隐藏音标并保持静音，查看提示或答对后再显示读音。</p><p>优先选美式声音。若浏览器阻止自动播放，点击“重听发音”；没有英语声音时，可添加系统英语语音。音标与设备合成语音是不同来源，专名读法及口音可能有差异。<a href="pronunciation-license.txt" target="_blank" rel="noreferrer">查看音标数据来源与许可</a>。</p></section>`);
   }
   function download(name,content) {
     const url=URL.createObjectURL(new Blob([content],{type:'application/json;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -237,7 +287,8 @@
     if(action==='check')checkAnswer();
     if(action==='hint')showHint();
     if(action==='speak')speak();
-    if(action==='pause'){paused=!paused;lastActivity=Date.now();save();renderPractice();}
+    if(action==='speak-word'){if(!utter(button.dataset.word))toast('英语语音尚未就绪，请添加系统英语语音后重试。');}
+    if(action==='pause'){paused=!paused;stopSpeech();lastActivity=Date.now();save();renderPractice();}
     if(action==='back'){save();setView('course');}
     if(action==='finish')finishLesson();
     if(action==='export')exportProgress();
@@ -246,15 +297,15 @@
   });
   $('.brand').addEventListener('click',event=>{event.preventDefault();setView('course');});
   document.addEventListener('keydown',event=>{if(!event.defaultPrevented&&screen==='practice'&&active()?.feedback&&event.key==='Enter'&&!event.isComposing&&!event.target.closest('button')){event.preventDefault();checkAnswer();}});
-  document.addEventListener('visibilitychange',()=>{lastActivity=0;save();});
-  window.addEventListener('pagehide',save);
+  document.addEventListener('visibilitychange',()=>{lastActivity=0;if(document.hidden)stopSpeech();save();});
+  window.addEventListener('pagehide',()=>{stopSpeech();save();});
   setInterval(()=>{
     const a=active();if(!a||screen!=='practice'||paused||document.hidden||Date.now()-lastActivity>90000)return;
     a.seconds++;if($('#timer'))$('#timer').textContent=clock(a.seconds);
     if(!a.goalNotified&&a.seconds>=state.settings.minutes*60){a.goalNotified=true;toast('已达到今天的计划时间，可以保存进度，下次继续。');}
     if(a.seconds%5===0)save();
   },1000);
-  if('speechSynthesis'in window)speechSynthesis.getVoices();
+  if('speechSynthesis'in window){speechSynthesis.addEventListener('voiceschanged',()=>{refreshVoices();autoSpeak();});speechSynthesis.getVoices();}
   $('.nav-count').textContent=D.items.length;
   $('.header-pill').textContent=`${D.weeks.length} 周学习计划`;
   setView('course');

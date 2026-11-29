@@ -25,6 +25,86 @@ async function freshPage(viewport={width:1440,height:1100}){
   await page.goto(url);return {page,context,errors};
 }
 async function snapshot(page){return page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);}
+// Web Speech is an external device boundary. Capture requested speech, never assert an audible waveform in a headless browser.
+async function speechPage({late=false}={}){
+  const context=await browser.newContext({viewport:{width:1440,height:1100}});
+  await context.addInitScript(({late})=>{
+    window.speechRequests=[];window.speechCancels=0;window.voicesReady=!late;
+    Object.defineProperty(window,'SpeechSynthesisUtterance',{configurable:true,value:class {constructor(text){this.text=text;}}});
+    const handlers=[];
+    const voices=[{name:'Test British',lang:'en-GB',voiceURI:'gb'},{name:'Test American',lang:'en-US',voiceURI:'us'}];
+    Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{
+      getVoices:()=>window.voicesReady?voices:[],
+      addEventListener:(name,callback)=>{if(name==='voiceschanged')handlers.push(callback);},
+      cancel:()=>{window.speechCancels++;},
+      speak:utterance=>{window.speechRequests.push({text:utterance.text,rate:utterance.rate,voice:utterance.voice?.lang});}
+    }});
+    window.loadTestVoices=()=>{window.voicesReady=true;handlers.forEach(h=>h());};
+  },{late});
+  const page=await context.newPage();await page.goto(url);return {page,context};
+}
+
+test('IPA and automatic US speech follow the question without repeating while typing',async()=>{
+  const {page,context}=await speechPage();
+  await page.getByRole('button',{name:'开始今日学习',exact:true}).click();
+  assert.match(await page.locator('#phonetic').textContent(),/aɪˈdɛnt/);
+  assert.deepEqual(await page.evaluate(()=>speechRequests),[{text:'identify',rate:.85,voice:'en-US'}]);
+  await page.locator('#typing').pressSequentially('identify');
+  assert.equal(await page.evaluate(()=>speechRequests.length),1);
+  await page.locator('#check').click();
+  assert.equal(await page.evaluate(()=>speechRequests.length),1,'Checking an answer must not restart audio');
+  await page.locator('#check').click();
+  assert.equal(await page.evaluate(()=>speechRequests.length),2);
+  await page.getByRole('button',{name:'重听发音',exact:true}).click();
+  assert.equal(await page.evaluate(()=>speechRequests.length),3);
+  await page.locator('#auto-pronounce').uncheck();
+  await page.locator('#speech-rate').selectOption('0.7');
+  assert.equal((await snapshot(page)).settings.autoPronounce,false);
+  assert.equal((await snapshot(page)).settings.speechRate,.7);
+  await page.getByRole('button',{name:'重听发音',exact:true}).click();
+  assert.equal(await page.evaluate(()=>speechRequests.at(-1).rate),.7);
+  await page.reload();
+  await page.getByRole('button',{name:'继续学习',exact:true}).click();
+  assert.equal(await page.locator('#auto-pronounce').isChecked(),false);
+  assert.equal(await page.evaluate(()=>speechRequests.length),0);
+  await page.locator('[data-view="words"]').click();
+  await page.getByRole('searchbox').fill('identify');
+  const row=page.locator('.word-row').filter({has:page.getByText('identify',{exact:true})});
+  assert.match(await row.locator('.word-phonetic').textContent(),/aɪˈdɛnt/);
+  await row.getByRole('button',{name:'朗读单词',exact:true}).click();
+  assert.equal(await page.evaluate(()=>speechRequests.at(-1).text),'identify');
+  await context.close();
+});
+test('asynchronously available voices play only the current visible question',async()=>{
+  const {page,context}=await speechPage({late:true});
+  await page.getByRole('button',{name:'开始今日学习',exact:true}).click();
+  assert.equal(await page.evaluate(()=>speechRequests.length),0);
+  await page.evaluate(()=>loadTestVoices());
+  assert.equal(await page.evaluate(()=>speechRequests.length),1);
+  const beforePause=await page.evaluate(()=>speechCancels);
+  await page.getByRole('button',{name:'暂停',exact:true}).click();
+  const cancels=await page.evaluate(()=>speechCancels);
+  assert.ok(cancels>beforePause);
+  await page.evaluate(()=>loadTestVoices());
+  assert.equal(await page.evaluate(()=>speechRequests.length),1,'Paused practice must stay silent');
+  await context.close();
+});
+test('blind recall hides IPA and stays silent until the learner requests a hint',async()=>{
+  const {page,context}=await speechPage();
+  await page.getByRole('button',{name:'开始今日学习',exact:true}).click();
+  for(let i=0;i<20;i++){
+    const q=(await snapshot(page)).active.queue[i];
+    await page.locator('#typing').fill(q.target);await page.locator('#check').click();await page.locator('#check').click();
+  }
+  assert.ok(await page.locator('#phonetic').isHidden());
+  const before=await page.evaluate(()=>speechRequests.length);
+  await page.evaluate(()=>loadTestVoices());
+  assert.equal(await page.evaluate(()=>speechRequests.length),before);
+  await page.getByRole('button',{name:'查看英文',exact:true}).click();
+  assert.ok(await page.locator('#phonetic').isVisible());
+  assert.equal(await page.evaluate(()=>speechRequests.length),before+1);
+  await context.close();
+});
 
 test('one Enter checks a word, a second Enter advances exactly one question',async()=>{
   const {page,context}=await freshPage();
