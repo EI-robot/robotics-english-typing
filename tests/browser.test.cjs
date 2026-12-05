@@ -9,10 +9,14 @@ const KEY='lexilab-engineering-english-v1';
 let browser, server;
 const url='http://127.0.0.1:4174';
 before(async()=>{
-  server=spawn(process.execPath,[path.join(__dirname,'../server.cjs')],{env:{...process.env,LEXILAB_PORT:'4174'},stdio:'ignore',windowsHide:true});
+  let startupError='',serverExited=false;
+  server=spawn(process.execPath,[path.join(__dirname,'../server.cjs')],{env:{...process.env,LEXILAB_PORT:'4174'},stdio:['ignore','ignore','pipe'],windowsHide:true});
+  server.stderr.on('data',chunk=>startupError+=chunk.toString());
+  server.on('error',error=>{startupError=error.message;serverExited=true;});
+  server.on('exit',()=>serverExited=true);
   let ready=false;
-  for(let i=0;i<50;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
-  assert.ok(ready,'The isolated test server must start');
+  for(let i=0;i<150&&!serverExited;i++){try{if((await fetch(url,{signal:AbortSignal.timeout(1000)})).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}
+  assert.ok(ready,`The isolated test server must start: ${startupError||'readiness deadline exceeded'}`);
   const chrome='C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   browser=await chromium.launch({headless:true,...(fs.existsSync(chrome)?{executablePath:chrome}:{})});
   fs.mkdirSync(path.join(__dirname,'../test-results'),{recursive:true});
@@ -25,6 +29,37 @@ async function freshPage(viewport={width:1440,height:1100}){
   await page.goto(url);return {page,context,errors};
 }
 async function snapshot(page){return page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY);}
+test('studio import previews duplicates, persists IDs, escapes HTML and practices custom cards',async()=>{
+ const {page,context,errors}=await freshPage();
+ await page.locator('#duration').selectOption('30');const original=await snapshot(page);
+ await page.goto(url+'/studio.html');
+ const csv='word,meaning,domain\nthermal drift,温度漂移,测试专业\nthermal drift,温度漂移,测试专业\n<img src=x onerror=alert(1)>,HTML测试,测试专业\nbroken,,测试专业';
+ await page.locator('#word-file').setInputFiles({name:'test.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+ assert.match(await page.locator('#import-preview').textContent(),/准备导入 2 项 · 重复 1 项 · 错误 1 项/);
+ await page.getByRole('button',{name:'导入有效词条（2）',exact:true}).click();
+ let state=await page.evaluate(()=>JSON.parse(localStorage.getItem('lexilab-studio-v1')));assert.equal(state.words.length,2);const id=state.words[0].id;
+ assert.equal(await page.locator('#rows img').count(),0);
+ await page.reload();state=await page.evaluate(()=>JSON.parse(localStorage.getItem('lexilab-studio-v1')));assert.equal(state.words[0].id,id);
+ await page.getByRole('button',{name:'练习自定义词',exact:true}).click();assert.ok(await page.locator('#card-answer').isHidden());
+ await page.locator('#card-input').fill('thermal drift');await page.getByRole('button',{name:'检查答案',exact:true}).click();
+ state=await page.evaluate(()=>JSON.parse(localStorage.getItem('lexilab-studio-v1')));assert.equal(state.progress[id].level,1);
+ assert.deepEqual(await snapshot(page),original);assert.deepEqual(errors,[]);await context.close();
+});
+test('studio reading collects vocabulary and restores writing drafts',async()=>{
+ const {page,context,errors}=await freshPage();await page.goto(url+'/studio.html');
+ await page.locator('[data-tab="reading"]').click();await page.getByRole('button',{name:'添加阅读材料',exact:true}).click();
+ await page.locator('#reading-add [name="title"]').fill('Calibration notes');await page.locator('#reading-add [name="domain"]').fill('实验工程');
+ await page.locator('#reading-add [name="text"]').fill('We need a calibration procedure. Compare independent measurements.');
+ await page.getByRole('button',{name:'保存阅读材料',exact:true}).click();
+ await page.getByRole('button',{name:'隐藏原文',exact:true}).click();assert.ok(await page.locator('#reading-text').isHidden());assert.ok(await page.locator('.sentence-list span').first().isHidden());
+ await page.locator('#selected-term').fill('calibration');await page.getByRole('button',{name:'收藏选中的词',exact:true}).click();
+ await page.locator('#add-form [name="meaning"]').fill('标定');await page.getByRole('button',{name:'保存词条',exact:true}).click();
+ await page.getByRole('button',{name:'写一段回应',exact:true}).click();await page.locator('#draft').fill('We compare independent measurements to evaluate the calibration procedure.');
+ await page.reload();await page.locator('[data-tab="writing"]').click();assert.match(await page.locator('#draft').inputValue(),/calibration procedure/);
+ const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('lexilab-studio-v1')));assert.equal(state.words[0].word,'calibration');assert.deepEqual(errors,[]);
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.screenshot({path:path.join(__dirname,'../test-results/studio-mobile.png'),fullPage:true});await context.close();
+});
 // Web Speech is an external device boundary. Capture requested speech, never assert an audible waveform in a headless browser.
 async function speechPage({late=false}={}){
   const context=await browser.newContext({viewport:{width:1440,height:1100}});

@@ -2,3 +2,5 @@ node_modules/
 test-results/
 .sites-local/
 .cache/
+.env.local
+.env.*.local
