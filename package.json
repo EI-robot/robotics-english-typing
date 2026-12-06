@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "build": "node scripts/build-worker.cjs",
     "test": "node --test tests/*.test.cjs",
     "start": "node server.cjs"
   },

@@ -1,9 +1,9 @@
-/* No network calls: lessons and progress work in this browser. */
+/* Lessons work locally; the optional cloud controller synchronizes signed-in records. */
 (function () {
   'use strict';
   const D = window.CourseData, E = window.LearningEngine, P = window.Pronunciations;
   const $ = selector => document.querySelector(selector);
-  const KEY = 'lexilab-engineering-english-v1';
+  let KEY = 'lexilab-engineering-english-v1', cloudController;
   const byId = Object.fromEntries(D.items.map(item=>[item.id,item]));
   const ids = D.items.map(item=>item.id);
   const escape = value => String(value).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,7 +26,7 @@
   function toast(message) { clearTimeout(toastTimeout); $('#toast').textContent=message; $('#toast').hidden=false; toastTimeout=setTimeout(()=>$('#toast').hidden=true,4200); }
   function save() {
     if (storageLocked) return;
-    try { localStorage.setItem(KEY,JSON.stringify(state)); }
+    try { localStorage.setItem(KEY,JSON.stringify(state)); cloudController?.changed(); }
     catch (_) { storageLocked=true; notice('浏览器未能保存进度，请使用“导出进度”保存备份。本次学习仍可继续。'); }
   }
   const dayOf = number => D.days.find(day=>day.number===Number(number));
@@ -231,7 +231,7 @@
     updateWordCount();
   }
   const wordCount = text => (text.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g)||[]).length;
-  function updateWordCount(){ $('#word-count').textContent=`已写 ${wordCount(active().draft)} 词 · 自动保存到当前浏览器`; }
+  function updateWordCount(){ $('#word-count').textContent=`已写 ${wordCount(active().draft)} 词 · 先保存本机，登录后同步`; }
   function finishLesson() {
     const a=active();if(!a||a.index<a.queue.length||paused)return;
     if(wordCount(a.draft)<20){toast('请先写至少 20 个英文词。试着描述问题、方法和一项局限。');$('#writing').focus();return;}
@@ -253,7 +253,7 @@
     $('#word-list').innerHTML=filtered.length?filtered.map(item=>`<article class="word-row"><div class="word-head"><small>第 ${item.week} 周 · 第 ${item.day} 天 · ${item.pos}</small><strong lang="en">${escape(item.word)}</strong><p>${escape(item.meaning)}</p><div class="phonetic word-phonetic">${phoneticMarkup(item)}</div><button class="text-button" data-action="speak-word" data-word="${escape(item.word)}">朗读单词</button>${state.cards[item.id]?`<span class="word-badge">${state.cards[item.id].due<=today?'待复习':'下次 '+state.cards[item.id].due}</span>`:''}</div><div class="word-detail"><p class="word-phrase" lang="en">${escape(item.phrase)}</p><p lang="en">${escape(item.sentence)}</p><p>${escape(item.translation)}</p><small>${escape(item.note)}</small></div></article>`).join(''):'<p class="empty">没有匹配的词，试试其他关键词或筛选条件。</p>';
   }
   function renderGuide() {
-    $('#main').innerHTML=`<div class="guide"><div class="eyebrow">让每天的练习真正可持续</div><h1>每天 20 至 30 分钟，怎么学？</h1><section><h2>先从你的实际能力出发</h2><p>六级经历说明你有英语学习基础，但不能直接确定当前阅读、听力或主动表达水平。本课从熟词技术义、高频搭配和专业语境入手。如果前两天无提示回忆率超过 90%，把重点放在句子改写与限时表达；若低于 60%，先学 3 个词，剩余内容保留到下一次。</p><p>每课可以随时保存返回。20 分钟时减少扩展朗读，30 分钟时增加自己的表达，不用为了进度连学两课。</p></section><section><h2>25 分钟的标准节奏</h2><table class="schedule"><tbody><tr><td>5 分钟</td><td>复习到期词。先回忆，想不起来再看提示。</td></tr><tr><td>7 分钟</td><td>学习最多 5 个词，理解含义与搭配，逐字输入。</td></tr><tr><td>7 分钟</td><td>打出情境例句，读懂后改写其中一两句。</td></tr><tr><td>4 分钟</td><td>遮住英文回忆目标词，区分认识与会用。</td></tr><tr><td>2 分钟</td><td>写几句自己的表达，记录一项容易混淆的用法。</td></tr></tbody></table><p>时间是练习分配建议。计时器记录页面可见且最近 90 秒有操作时的时长；暂停、离开页面或长时间无操作不会持续计时。打完题目不一定等于用满时间，剩余时间用于朗读和改写。</p></section><section><h2>为什么不能只看着打</h2><p>看着英文输入训练拼写和键盘动作；遮住英文后从中文提取目标词，才考察回忆。因此，照打不增加记忆等级。每个新词先练单词、搭配与句子，最后再进入无提示回忆。</p><p>回忆答错或查看提示，会安排到明天再练。成功回忆后，间隔依次为 1、3、7、14、30 天；同一天重复成功不继续拉长间隔。这是便于执行的规则，不是对个人遗忘曲线的精确测量。</p><p>新词课先复习最多 10 个到期词；到期超过 20 个时会建议先完成最多 15 个复习。复习日从已练词中选最多 15 个，不额外添加新词。没按时学不必补双倍，接着完成下一课即可。</p></section><section><h2>每周检验会不会用</h2><p>每周最后两天用于复习与写作。自测时不看例句，选 5 个词写 50 至 80 词并朗读 60 秒。两次相隔至少 3 天的练习都能无提示回忆，且能在新句子中正确使用，可暂记为熟悉；不以一次打对判断掌握。</p><p>课程共有 ${D.items.length} 个目标项，分为 ${D.weeks.length} 周、${D.days.length} 课，涵盖工程、机器人与学习控制。部分是熟词或专业短语，完成课程不等于每个词都已熟练掌握。</p></section><section><h2>保存与使用</h2><p>课程无需账号。进度保存在当前浏览器，包含打字位置、词汇复习日期和写作。更换浏览器、网址或清理浏览数据后，记录不会自动同步；每周导出一次 JSON 备份，需要时导入。请只在一个标签页学习，避免多页同时覆盖进度。</p><p>发音使用浏览器及系统的英语语音，是否可用取决于设备；没有英语语音也可以完成打字练习。课程例句描述的是假想场景，实际机器人控制与实验结论需要另外验证。</p><div class="backup-actions"><button class="text-button" data-action="export">导出进度</button><button class="text-button" data-action="import">导入进度</button></div></section><section><h2>设计参考</h2><p>交互参考 <a href="https://www.edclub.com/zh/library/%E4%B9%A0%E5%AD%97%E4%B8%9B%E6%9E%97" target="_blank" rel="noreferrer">edclub 习字丛林</a>的课程分段与即时反馈，练习内容与界面独立制作。</p><p>把词汇放入有意义的场景、学习搭配并分散复习，参考 <a href="https://www.britishcouncil.org/voices-magazine/ten-ways-learn-new-words-language-learner" target="_blank" rel="noreferrer">British Council 的词汇学习建议</a>；后续主动回忆与重复使用，参考 <a href="https://www.teachingenglish.org.uk/professional-development/teachers/knowing-subject/remembering-vocabulary" target="_blank" rel="noreferrer">Remembering vocabulary</a>。每日词量、时间与复习间隔是本课的可调整安排。</p></section></div>`;
+    $('#main').innerHTML=`<div class="guide"><div class="eyebrow">让每天的练习真正可持续</div><h1>每天 20 至 30 分钟，怎么学？</h1><section><h2>先从你的实际能力出发</h2><p>六级经历说明你有英语学习基础，但不能直接确定当前阅读、听力或主动表达水平。本课从熟词技术义、高频搭配和专业语境入手。如果前两天无提示回忆率超过 90%，把重点放在句子改写与限时表达；若低于 60%，先学 3 个词，剩余内容保留到下一次。</p><p>每课可以随时保存返回。20 分钟时减少扩展朗读，30 分钟时增加自己的表达，不用为了进度连学两课。</p></section><section><h2>25 分钟的标准节奏</h2><table class="schedule"><tbody><tr><td>5 分钟</td><td>复习到期词。先回忆，想不起来再看提示。</td></tr><tr><td>7 分钟</td><td>学习最多 5 个词，理解含义与搭配，逐字输入。</td></tr><tr><td>7 分钟</td><td>打出情境例句，读懂后改写其中一两句。</td></tr><tr><td>4 分钟</td><td>遮住英文回忆目标词，区分认识与会用。</td></tr><tr><td>2 分钟</td><td>写几句自己的表达，记录一项容易混淆的用法。</td></tr></tbody></table><p>时间是练习分配建议。计时器记录页面可见且最近 90 秒有操作时的时长；暂停、离开页面或长时间无操作不会持续计时。打完题目不一定等于用满时间，剩余时间用于朗读和改写。</p></section><section><h2>为什么不能只看着打</h2><p>看着英文输入训练拼写和键盘动作；遮住英文后从中文提取目标词，才考察回忆。因此，照打不增加记忆等级。每个新词先练单词、搭配与句子，最后再进入无提示回忆。</p><p>回忆答错或查看提示，会安排到明天再练。成功回忆后，间隔依次为 1、3、7、14、30 天；同一天重复成功不继续拉长间隔。这是便于执行的规则，不是对个人遗忘曲线的精确测量。</p><p>新词课先复习最多 10 个到期词；到期超过 20 个时会建议先完成最多 15 个复习。复习日从已练词中选最多 15 个，不额外添加新词。没按时学不必补双倍，接着完成下一课即可。</p></section><section><h2>每周检验会不会用</h2><p>每周最后两天用于复习与写作。自测时不看例句，选 5 个词写 50 至 80 词并朗读 60 秒。两次相隔至少 3 天的练习都能无提示回忆，且能在新句子中正确使用，可暂记为熟悉；不以一次打对判断掌握。</p><p>课程共有 ${D.items.length} 个目标项，分为 ${D.weeks.length} 周、${D.days.length} 课，涵盖工程、机器人与学习控制。部分是熟词或专业短语，完成课程不等于每个词都已熟练掌握。</p></section><section><h2>保存与使用</h2><p>访客可以直接试学，内容保存在当前浏览器。使用 ChatGPT 登录后，打字位置、词汇复习日期和写作可同步到个人账号；在另一台设备登录同一账号即可继续。已有访客记录需要主动导入，建议每周仍导出备份。多设备发生修改冲突时会保留本机内容并提示选择版本。</p><p>发音使用浏览器及系统的英语语音，是否可用取决于设备；没有英语语音也可以完成打字练习。课程例句描述的是假想场景，实际机器人控制与实验结论需要另外验证。</p><div class="backup-actions"><button class="text-button" data-action="export">导出进度</button><button class="text-button" data-action="import">导入进度</button></div></section><section><h2>设计参考</h2><p>交互参考 <a href="https://www.edclub.com/zh/library/%E4%B9%A0%E5%AD%97%E4%B8%9B%E6%9E%97" target="_blank" rel="noreferrer">edclub 习字丛林</a>的课程分段与即时反馈，练习内容与界面独立制作。</p><p>把词汇放入有意义的场景、学习搭配并分散复习，参考 <a href="https://www.britishcouncil.org/voices-magazine/ten-ways-learn-new-words-language-learner" target="_blank" rel="noreferrer">British Council 的词汇学习建议</a>；后续主动回忆与重复使用，参考 <a href="https://www.teachingenglish.org.uk/professional-development/teachers/knowing-subject/remembering-vocabulary" target="_blank" rel="noreferrer">Remembering vocabulary</a>。每日词量、时间与复习间隔是本课的可调整安排。</p></section></div>`;
     $('.guide').insertAdjacentHTML('beforeend',`<section><h2>音标与自动发音</h2><p>单词练习和词汇手册显示美式 IPA。词典条目标为“词典音标”，多词术语的单词组合标为“分词参考”，额外技术词和专名转写标为“补充参考”；它们不代表完整连读或唯一标准读法。</p><p>进入新题默认自动朗读；可关闭自动发音、调整语速、选择设备上的英语声音或点击“重听发音”。无提示回忆阶段隐藏音标并保持静音，查看提示或答对后再显示读音。</p><p>优先选美式声音。若浏览器阻止自动播放，点击“重听发音”；没有英语声音时，可添加系统英语语音。音标与设备合成语音是不同来源，专名读法及口音可能有差异。<a href="pronunciation-license.txt" target="_blank" rel="noreferrer">查看音标数据来源与许可</a>。</p></section>`);
   }
   function download(name,content) {
@@ -309,4 +309,5 @@
   $('.nav-count').textContent=D.items.length;
   $('.header-pill').textContent=`${D.weeks.length} 周学习计划`;
   setView('course');
+  cloudController=window.LexiCloud?.attach({kind:'course',key:KEY,main:'#main',empty:E.newState,getState:()=>state,validate:data=>E.validateState(data,ids,D.days.length),apply(data,key){stopSpeech();KEY=key;state=data;storageLocked=false;corruptRaw=null;lastActivity=0;setView('course');}});
 })();

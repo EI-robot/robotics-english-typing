@@ -1,7 +1,7 @@
 (function(){
  'use strict';
  const L=LexiLibrary,E=LearningEngine,D=CourseData,P=Pronunciations,$=s=>document.querySelector(s);
- const KEY='lexilab-studio-v1';
+ let KEY='lexilab-studio-v1',cloudController;
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let recordPending=false;
  let store=L.emptyStore(),tab='library',domain='',query='',preview=null,queue=[],cardIndex=0,assisted=false,answered=false,selectedReading='',recording=null,audioURL=null,storageBlocked=false;
@@ -16,7 +16,7 @@
  const domainFor=i=>i.week<=4?'机器人与控制':i.week<=7?'软件工程':i.week<=9?'ROS 2':i.week<=12?'机器人建模':i.week<=16?'运动控制与灵巧操作':i.week===17?'物理仿真':i.week<=19?'学习控制':'实验与数值计算';
  const words=()=>[...D.items.map(i=>({...i,id:'builtin:'+i.id,domain:domainFor(i),ipa:P[i.word]?.ipa||'',source:'内置课程'})),...store.words];
  const filtered=()=>words().filter(w=>(!domain||w.domain===domain)&&`${w.word} ${w.meaning} ${w.phrase}`.toLowerCase().includes(query.toLowerCase()));
- function save(){if(storageBlocked){msg('存档暂不可写，请导出工作台备份。');return false;}try{localStorage.setItem(KEY,JSON.stringify(store));return true;}catch(e){msg('浏览器空间不足或存储被禁用。请导出备份，本次内容仍在内存中。');return false;}}
+ function save(){if(storageBlocked){msg('存档暂不可写，请导出工作台备份。');return false;}try{localStorage.setItem(KEY,JSON.stringify(store));cloudController?.changed();return true;}catch(e){msg('浏览器空间不足或存储被禁用。请导出备份，本次内容仍在内存中。');return false;}}
  function download(name,text,type='application/json'){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function stop(){if('speechSynthesis'in window)speechSynthesis.cancel();if(recording){recording.stop();recording=null;}}
  function speak(text){if(!('speechSynthesis'in window)){msg('此浏览器不支持朗读。');return;}const voices=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));if(!voices.length){msg('英语语音未就绪，请稍后重试，或安装系统英语声音。');return;}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.voice=voices.find(v=>v.lang==='en-US')||voices[0];u.lang=u.voice.lang;u.rate=Number($('#read-rate')?.value||.85);u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))msg('朗读未能完成，请重试或检查英语语音。');};speechSynthesis.speak(u);}
@@ -54,7 +54,7 @@
   $('#reading-add').onsubmit=e=>{e.preventDefault();if(store.readings.length>=300){msg('最多保存 300 篇材料，请先备份整理。');return;}const values=Object.fromEntries(new FormData(e.target));if(!values.text.trim()){msg('请输入原文。');return;}const r={id:'reading:'+crypto.randomUUID(),title:values.title.trim(),domain:values.domain.trim(),text:values.text.trim()};store.readings.push(r);selectedReading=r.id;save();renderReading();};$('#reading-form').scrollIntoView({behavior:'smooth'});
  }
  function renderWriting(){const r=currentReading(),k=r.id;$('#studio-main').innerHTML=`<h1>专业写作草稿</h1><section class="panel"><p class="reading-prompt">材料：${esc(r.title)}<br>${esc(r.prompt||'写一段英文摘要，说明关键观点、条件与限制。')}</p><label for="draft">你的英文回应</label><textarea id="draft" maxlength="30000" style="min-height:260px">${esc(store.drafts[k]||'')}</textarea><div id="draft-meta" class="draft-meta"></div><h2>自检</h2><p class="muted">是否说明了问题和条件？是否用到了本专业词汇？结论是否超出了材料证据？</p><p class="muted">这里提供本地词数与目标词使用统计，不是 AI 批改，也不是英语水平评分。</p><button data-action="export-draft">导出当前草稿</button></section>`;$('#draft').oninput=e=>{store.drafts[k]=e.target.value;save();draftMeta();};draftMeta();}
- function draftMeta(){const text=$('#draft').value,count=(text.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g)||[]).length;const targets=words().filter(w=>text.toLowerCase().includes(w.word.toLowerCase())).slice(0,12).map(w=>w.word);$('#draft-meta').textContent=`${count} 个英文词 · 出现的目标词：${targets.join(' / ')||'尚无'} · 保存于当前浏览器`;}
+ function draftMeta(){const text=$('#draft').value,count=(text.match(/[A-Za-z]+(?:['-][A-Za-z]+)*/g)||[]).length;const targets=words().filter(w=>text.toLowerCase().includes(w.word.toLowerCase())).slice(0,12).map(w=>w.word);$('#draft-meta').textContent=`${count} 个英文词 · 出现的目标词：${targets.join(' / ')||'尚无'} · 本机缓存，登录后同步`;}
  async function record(){
   if(recording||recordPending)return;
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){msg('此浏览器无法录音，请使用支持录音的 HTTPS 页面。');return;}
@@ -74,4 +74,5 @@
  $('#backup').onclick=()=>download('lexilab-studio-backup.json',JSON.stringify(store,null,2));
  $('#restore').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5000000)throw new Error('备份过大');const data=JSON.parse(await file.text());if(!L.validStore(data))throw new Error('不是有效的工作台备份');if(!confirm('恢复将替换当前工作台内容，原课程记录不受影响。建议先备份。继续？'))return;stop();store=data;storageBlocked=false;save();queue=[];setTab('library');msg('工作台备份已恢复。');}catch(error){msg('未恢复：'+error.message);}e.target.value='';};
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});window.addEventListener('pagehide',()=>{stop();if(audioURL)URL.revokeObjectURL(audioURL);});if('speechSynthesis'in window)speechSynthesis.getVoices();setTab('library');
+ cloudController=window.LexiCloud?.attach({kind:'studio',key:KEY,main:'#studio-main',empty:L.emptyStore,getState:()=>store,validate:L.validStore,apply(data,key){stop();KEY=key;store=data;storageBlocked=false;selectedReading=store.selectedReading||'';queue=[];setTab(tab==='cards'?'library':tab);}});
 })();
