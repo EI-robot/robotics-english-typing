@@ -1,3 +1,4 @@
+import {createAI} from './ai.mjs';
 // Identity headers are supplied by Sites dispatch, never by browser form values.
 // Do not expose this Worker directly behind a proxy that forwards untrusted identity headers.
 const MAX_BYTES = 1800000;
@@ -12,7 +13,7 @@ async function readJSON(request) {
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw {status:400};}
 }
-export function createAPI({engine,library,ids,dayCount}) {
+export function createAPI({engine,library,ids,dayCount,ai=createAI()}) {
  return async function api(request,env) {
   const url=new URL(request.url),path=url.pathname;
   const id=request.headers.get('oai-authenticated-user-id'),email=request.headers.get('oai-authenticated-user-email');
@@ -20,8 +21,10 @@ export function createAPI({engine,library,ids,dayCount}) {
   const expected=request.headers.get('x-lexilab-account');
   if(expected&&expected!==id)return json({error:'account_changed'},409);
   if(!env.DB)return json({error:'cloud_unavailable'},503);
-  if(!['GET','PUT'].includes(request.method))return json({error:'method_not_allowed'},405);
-  if(request.method==='PUT'&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return json({error:'foreign_origin'},403);
+  if(!['GET','PUT','POST'].includes(request.method))return json({error:'method_not_allowed'},405);
+  if(['PUT','POST'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return json({error:'foreign_origin'},403);
+  if(path.startsWith('/api/ai/'))return ai(request,env,id);
+  if(request.method==='POST')return json({error:'method_not_allowed'},405);
   try{
    if(path==='/api/me'&&request.method==='GET'){
     const profile=await env.DB.prepare('SELECT display_name AS displayName, domain, minutes FROM learner_profiles WHERE user_id = ?').bind(id).first();

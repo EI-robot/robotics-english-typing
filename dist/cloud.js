@@ -72,7 +72,7 @@
   async function init(){
    try{
     if(location.protocol==='file:'){status('本地文件模式：请打开在线页面使用账号和云同步。');accountUI();return;}
-    const me=await request('me');user=me.user;profile=me.profile;key=config.key+':user:'+encodeURIComponent(user.id);
+    const me=await request('me');user=me.user;profile=me.profile;Cloud.user=user;Cloud.profile=profile;key=config.key+':user:'+encodeURIComponent(user.id);
     const cached=read(key),meta=read(key+':sync');revision=Number.isSafeInteger(meta?.revision)&&meta.revision>=0?meta.revision:0;dirty=!!meta?.dirty;
     apply(config.validate(cached)?cached:config.empty());accountUI();
     const remote=await request('documents/'+config.kind);

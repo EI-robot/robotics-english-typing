@@ -3,15 +3,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {DatabaseSync}=require('node:sqlite');
 const {chromium}=require('playwright');
 const engine=require('../dist/engine.js'),library=require('../dist/library.js'),course=require('../dist/course.js');
-let server,browser,sql,origin;
+let server,browser,sql,origin,providerCalls=0;
 before(async()=>{
  const file=path.join(__dirname,'../worker/api.mjs');assert.ok(fs.existsSync(file));const {createAPI}=await import(require('node:url').pathToFileURL(file));sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(__dirname,'../drizzle/0000_cloud.sql'),'utf8'));
  const DB={prepare(query){let params=[];return {bind(...v){params=v;return this;},async first(){return sql.prepare(query).get(...params)||null;},async run(){return {meta:{changes:Number(sql.prepare(query).run(...params).changes)}};}};}};
- const api=createAPI({engine,library,ids:course.items.map(i=>i.id),dayCount:course.days.length});
+ sql.exec(fs.readFileSync(path.join(__dirname,'../drizzle/0001_ai.sql'),'utf8'));
+ const {createAI}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../worker/ai.mjs')));
+ const objects=new Map(),BUCKET={async put(k,body,meta){objects.set(k,{body,httpMetadata:meta.httpMetadata});},async get(k){return objects.get(k)||null;}};
+ const ai=createAI({fetcher:async url=>{providerCalls++;if(url.includes('images/generations'))return Response.json({images:[{url:'https://s3.siliconflow.cn/test.png'}]});if(url.startsWith('https://s3.'))return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'),{headers:{'Content-Type':'image/png'}});return Response.json({choices:[{message:{content:'Use tracks with a singular subject. <img src=x onerror=alert(1)>'}}]});}});
+ const api=createAPI({engine,library,ids:course.items.map(i=>i.id),dayCount:course.days.length,ai});
  // Test-only identity boundary: cookie simulates two independent Sites-authenticated browsers.
  server=http.createServer(async(req,res)=>{
   if(req.url.startsWith('/api/')){const user=req.headers.cookie?.match(/test_user=([\w-]+)/)?.[1];const headers=new Headers(req.headers);if(user){headers.set('oai-authenticated-user-id',user);headers.set('oai-authenticated-user-email',user+'@example.test');}
-   const chunks=[];for await(const chunk of req)chunks.push(chunk);const result=await api(new Request(origin+req.url,{method:req.method,headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})}),{DB});res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));return;}
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);const result=await api(new Request(origin+req.url,{method:req.method,headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})}),{DB,BUCKET,SILICONFLOW_API_KEY:'test-provider-key'});res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));return;}
   const name=req.url.split('?')[0]==='/'?'index.html':req.url.split('?')[0].slice(1);if(!/^[\w.-]+$/.test(name)){res.writeHead(404).end();return;}
   try{res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(__dirname,'../dist',name)));}catch{res.writeHead(404).end();}
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));origin='http://127.0.0.1:'+server.address().port;
@@ -20,6 +24,13 @@ before(async()=>{
 after(async()=>{await browser?.close();await new Promise(r=>server?server.close(r):r());sql?.close();});
 async function pageFor(user){const context=await browser.newContext();if(user)await context.addCookies([{name:'test_user',value:user,url:origin}]);const page=await context.newPage();await page.goto(origin+'/studio.html');return {context,page};}
 async function ready(page){await page.waitForFunction(()=>window.LexiCloud?.ready===true);}
+test('AI provides private feedback and image cards while guests cannot spend calls',async()=>{
+ const guest=await pageFor();await ready(guest.page);assert.equal(await guest.page.locator('[data-tab="ai"]').count(),1,'AI navigation must exist');await guest.page.locator('[data-tab="ai"]').click();const beforeCalls=providerCalls;await guest.page.locator('#ai-text').fill('Help me practise an interview.');await guest.page.locator('#ai-send').click();assert.equal(providerCalls,beforeCalls);await guest.context.close();
+ const {page,context}=await pageFor('ai-learner');const errors=[];page.on('pageerror',e=>errors.push(e.message));await ready(page);await page.locator('[data-tab="writing"]').click();await page.locator('#draft').fill('The controller track a trajectory.');await page.locator('[data-action="ai-writing"]').click();assert.equal(await page.locator('#ai-action').inputValue(),'writing');assert.equal(await page.locator('#ai-text').inputValue(),'The controller track a trajectory.');await page.locator('#ai-send').click();await page.waitForFunction(()=>document.querySelector('#ai-output').textContent.includes('Use tracks'));assert.equal(await page.locator('#ai-output img').count(),0);
+ await page.locator('#ai-action').selectOption('image');await page.locator('#ai-word').fill('grasp');await page.locator('#ai-meaning').fill('抓握');await page.locator('#ai-send').click();await page.locator('#ai-card-gallery img').waitFor();await page.waitForFunction(()=>document.querySelector('#cloud-status').textContent.includes('已同步'));
+ const next=await pageFor('ai-learner');await ready(next.page);await next.page.locator('[data-tab="ai"]').click();assert.equal(await next.page.locator('#ai-card-gallery img').count(),1);assert.ok(await next.page.locator('#ai-card-gallery').textContent().then(x=>x.includes('grasp')));
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(__dirname,'../test-results/ai-mobile.png'),fullPage:true});assert.deepEqual(errors,[]);await Promise.all([context.close(),next.context.close()]);
+});
 test('guest can browse; registration and writing sync restore on a second device',async()=>{
  const guest=await pageFor();await ready(guest.page);assert.match(await guest.page.locator('#cloud-panel').textContent(),/注册.*登录/);assert.ok((await guest.page.locator('#cloud-signin').getAttribute('href')).startsWith('/signin-with-chatgpt?return_to='));await guest.context.close();
  const first=await pageFor('learner-a');await ready(first.page);await first.page.locator('#cloud-name').fill('学习者 A');await first.page.locator('#cloud-domain').fill('医疗健康');await first.page.getByRole('button',{name:'保存学习资料',exact:true}).click();
