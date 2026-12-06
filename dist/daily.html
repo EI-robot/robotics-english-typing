@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="studio.css">
   <link rel="stylesheet" href="cloud.css">
   <link rel="stylesheet" href="daily.css">
+  <link rel="stylesheet" href="interface.css">
   <script defer src="professional-vocabulary.js"></script>
   <script defer src="pronunciations.js"></script>
   <script defer src="course.js"></script>
@@ -20,11 +21,12 @@
   <script defer src="daily.js"></script>
 </head>
 <body class="studio daily-page">
-  <header class="studio-header">
-    <a class="brand" href="index.html">LexiLab</a>
-    <nav aria-label="学习入口"><a href="index.html">原课程</a> <a href="studio.html">专业工作台</a></nav>
+  <a class="skip-link" href="#daily-main">跳到今日训练</a>
+  <header class="studio-header learning-header">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">L</span>LexiLab</a>
+    <nav class="learning-nav" aria-label="主要导航"><a href="index.html">课程首页</a><a href="daily.html" aria-current="page">今日训练</a><a href="studio.html">专业工作台</a></nav>
   </header>
-  <main id="daily-main" aria-busy="true">
+  <main id="daily-main" aria-busy="true" tabindex="-1">
     <h1>今日 25 分钟</h1>
     <p>正在准备学习记录…</p>
   </main>

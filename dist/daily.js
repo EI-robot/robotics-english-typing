@@ -138,18 +138,24 @@
     const lesson = lessons[day - 1];
     const state = progress.lessons[day] ?? daily.emptyLesson();
     const finished = lessons.filter(item => progress.lessons[item.day]?.completed).length;
-    app.innerHTML = `<h1>今日 25 分钟</h1>
-      <p class="daily-intro">灵巧手抓握与接触控制。每次练一个场景，回忆术语，再用英文解释实验。</p>
-      <nav class="daily-plan" aria-label="今日安排"><a href="#daily-review"><strong>5 分钟</strong><span>到期复习</span></a><a href="#daily-reading"><strong>7 分钟</strong><span>拼写与听读</span></a><a href="#daily-speaking"><strong>8 分钟</strong><span>口语复盘</span></a><a href="#daily-writing"><strong>5 分钟</strong><span>写作总结</span></a></nav>
+    app.innerHTML = `<header class="daily-heading">
+      <div><h1>今日 25 分钟</h1><p class="daily-intro">灵巧手抓握与接触控制</p></div>
+      <div class="theme-progress"><label for="theme-progress">主题课 <strong>${finished} / 14</strong></label><progress id="theme-progress" max="14" value="${finished}"></progress></div>
+      </header>
+      <nav class="daily-plan" aria-label="今日安排"><a href="#daily-review"><strong>到期复习</strong><span>5 分钟</span></a><a href="#daily-reading"><strong>拼写与听读</strong><span>7 分钟</span></a><a href="#daily-speaking"><strong>口语复盘</strong><span>8 分钟</span></a><a href="#daily-writing"><strong>写作总结</strong><span>5 分钟</span></a></nav>
       <p id="daily-message" class="daily-notice" role="status" ${message ? '' : 'hidden'}>${safe(message)}</p>
       <section class="panel" id="daily-review"></section>
-      <section class="panel"><h2>14 天灵巧手主题课</h2><p>${finished} / 14 天已完成${next ? ` · 下一课是第 ${next} 天` : ' · 已完成主题课'}。可按自己的节奏续学。</p>
+      <section class="panel lesson-picker"><h2>灵巧手课程目录</h2><p>${next ? `下一课是第 ${next} 天，也可以回看已学的课次。` : '已完成主题课，可以回看任意课次。'}</p>
       <div class="daily-tabs" aria-label="选择课次">${lessons.map(item => `<button type="button" data-day="${item.day}" ${day === item.day ? 'aria-current="step"' : ''} aria-label="第 ${item.day} 天 ${safe(item.title)}">${item.day}${progress.lessons[item.day]?.completed ? ' ✓' : ''}</button>`).join('')}</div></section>
       <div class="daily-grid">
-        <section class="panel daily-wide" id="daily-reading"><h2>第 ${day} 天 · ${safe(lesson.title)}</h2><p>先打出三个英文术语。点击朗读后，用自己的话解释短文里的实验。</p>
+        <section class="panel daily-wide" id="daily-reading"><h2>第 ${day} 天 · ${safe(lesson.title)}</h2>
+          <div class="lesson-material"><div class="lesson-terms"><h3>拼写目标词</h3>
           ${lesson.terms.map((term,index) => `<form class="daily-spelling" data-term="${index}"><p class="daily-term"><span lang="en">${safe(term.word)}</span> · ${safe(term.meaning)}</p><label for="daily-typing-${index}">拼写术语</label><input id="daily-typing-${index}" maxlength="100" autocomplete="off" spellcheck="false" required> <button type="submit">检查</button><p class="daily-feedback" role="status">${state.typed.includes(term.id) ? '本词已练习' : ''}</p></form>`).join('')}
-          <p class="reading-text" lang="en">${safe(lesson.article)}</p><div class="toolbar"><button type="button" id="daily-listen">朗读短文</button></div>
+          </div><div class="lesson-text">
+          <div class="lesson-text-heading"><h3>短文与理解题</h3><button type="button" id="daily-listen">朗读短文</button></div>
+          <p class="reading-text" lang="en">${safe(lesson.article)}</p>
           <form id="daily-quiz"><fieldset class="daily-question"><legend lang="en">${safe(lesson.question)}</legend>${lesson.options.map((option,index) => `<label lang="en"><input type="radio" name="answer" value="${index}" required> ${safe(option)}</label>`).join('')}</fieldset><button type="submit">检查理解</button><p class="daily-feedback" role="status">${state.read ? '理解题已通过' : ''}</p></form>
+          </div></div>
         </section>
         <section class="panel" id="daily-speaking"><h2>8 分钟 · 口语复盘</h2><p lang="en">${safe(lesson.speaking)}</p>
           ${day > 1 ? `<p>先试着用上一课的「${safe(lessons[day-2].terms[0].meaning)}」说一个新句子，再进入对话。</p>` : '<p>先自己说 60 秒，再听或读助教的追问。</p>'}
@@ -159,7 +165,7 @@
         <section class="panel" id="daily-writing"><h2>5 分钟 · 写作总结</h2><label for="daily-draft">${safe(lesson.writing)} 建议写 50 词。</label>
           <textarea id="daily-draft" maxlength="4000" rows="5">${safe(state.writing)}</textarea><p id="daily-count" class="muted"></p><button type="button" data-ai="writing">用 AI 检查草稿</button>
         </section>
-        <section class="panel daily-wide"><h2>保存本课</h2><p id="daily-checklist"></p><button id="daily-finish" type="button" class="primary">完成第 ${day} 天</button></section>
+        <section class="panel daily-wide daily-finish-panel"><div><h2>本课进度</h2><p id="daily-checklist"></p></div><div class="toolbar"><button id="daily-finish" type="button" class="primary">完成第 ${day} 天</button>${state.completed && next ? `<button type="button" data-day="${next}">打开第 ${next} 天</button>` : ''}</div></section>
       </div>`;
     renderReview();
     updateChecklist(state);

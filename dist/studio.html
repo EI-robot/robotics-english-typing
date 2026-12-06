@@ -1,5 +1,38 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LexiLab 专业英语学习工作台</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="ai.css"><script defer src="professional-vocabulary.js"></script><script defer src="pronunciations.js"></script><script defer src="course.js"></script><script defer src="engine.js"></script><script defer src="library.js"></script><script defer src="cloud.js"></script><script defer src="ai.js"></script><script defer src="studio.js"></script></head><body class="studio">
-<header class="studio-header"><a href="index.html" class="brand">LexiLab <small>专业英语学习工作台</small></a><a href="daily.html">今日 25 分钟</a></header>
-<nav class="studio-tabs" aria-label="工作台导航"><button data-tab="library">专业词库</button><button data-tab="reading">阅读与听力</button><button data-tab="cards">卡牌练习</button><button data-tab="writing">写作草稿</button><button data-tab="ai">AI 助教</button></nav>
-<div class="studio-banner">面向不同专业的英语学习。访客可在本机试学；使用 ChatGPT 登录后同步个人词库、阅读、写作和复习进度。原课程记录独立保留。</div><p id="message" role="status" hidden></p><main id="studio-main"></main>
-<footer><button id="backup">备份工作台</button><label class="file-button">恢复备份<input type="file" id="restore" accept=".json" hidden></label> AI 对话、读写反馈与图像卡牌由硅基流动提供，登录后可使用。</footer></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LexiLab 专业英语学习工作台</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="cloud.css">
+  <link rel="stylesheet" href="ai.css">
+  <link rel="stylesheet" href="interface.css">
+  <script defer src="professional-vocabulary.js"></script>
+  <script defer src="pronunciations.js"></script>
+  <script defer src="course.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="cloud.js"></script>
+  <script defer src="ai.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body class="studio studio-page">
+  <a class="skip-link" href="#studio-main">跳到工作台内容</a>
+  <header class="studio-header learning-header">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">L</span>LexiLab</a>
+    <nav class="learning-nav" aria-label="主要导航"><a href="index.html">课程首页</a><a href="daily.html">今日训练</a><a href="studio.html" aria-current="page">专业工作台</a></nav>
+  </header>
+  <nav class="studio-tabs" aria-label="工作台导航">
+    <button data-tab="library" aria-pressed="true">专业词库</button>
+    <button data-tab="reading" aria-pressed="false">阅读与听力</button>
+    <button data-tab="cards" aria-pressed="false">卡牌练习</button>
+    <button data-tab="writing" aria-pressed="false">写作草稿</button>
+    <button data-tab="ai" aria-pressed="false">AI 助教</button>
+  </nav>
+  <p id="message" role="status" hidden></p>
+  <main id="studio-main" tabindex="-1"></main>
+  <footer><button id="backup">备份工作台</button><button id="restore-trigger">恢复备份</button><input type="file" id="restore" accept=".json" hidden></footer>
+</body>
+</html>

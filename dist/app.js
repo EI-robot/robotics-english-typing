@@ -37,8 +37,12 @@
   function setView(view) {
     stopSpeech();
     screen=view;
-    document.querySelectorAll('[data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===view));
-    $('#breadcrumb').textContent=({course:'我的课程 / 英语词汇',words:'我的课程 / 词汇手册',guide:'我的课程 / 学习方法',practice:'我的课程 / 打字练习',summary:'我的课程 / 本课记录'})[view];
+    document.querySelectorAll('[data-view]').forEach(button=>{
+      const current=button.dataset.view===view||(button.dataset.view==='course'&&['practice','summary'].includes(view));
+      button.classList.toggle('active',current);
+      if(current)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+    });
+    $('#breadcrumb').textContent=({course:'学习课程',words:'词汇手册',guide:'学习方法',practice:'打字练习',summary:'本课记录'})[view];
     $('#duration').value=state.settings.minutes;
     if (view==='course') renderCourse();
     if (view==='words') renderWords();
@@ -46,15 +50,26 @@
     if (view==='practice') renderPractice();
     window.scrollTo(0,0);
   }
-  const robot = `<svg class="robot-diagram" viewBox="0 0 240 205" fill="none" aria-hidden="true"><path d="M27 179h181M47 29v151m48-151v151m48-151v151m48-151v151M27 55h181M27 99h181M27 143h181" stroke="#cbdcf4" stroke-dasharray="3 5"/><ellipse cx="121" cy="177" rx="62" ry="12" fill="#d5e3f8"/><path d="M82 174v-19l29-9h30l24 9v19z" fill="#f9fcff" stroke="#3671c3" stroke-width="3"/><path d="m119 145-14-36 38-27" stroke="#3671c3" stroke-width="17" stroke-linecap="round"/><path d="m119 145-14-36 38-27" stroke="#e6effc" stroke-width="10" stroke-linecap="round"/><circle cx="105" cy="109" r="13" fill="#fff" stroke="#3671c3" stroke-width="3"/><circle cx="105" cy="109" r="5" fill="#5896e8"/><circle cx="143" cy="82" r="10" fill="#fff" stroke="#3671c3" stroke-width="3"/><path d="m148 76 10-21 14-1m-21 28 21-2 8-12" stroke="#3671c3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="159" y="34" width="26" height="26" rx="5" transform="rotate(18 172 47)" fill="#f7b365" stroke="#d18a39" stroke-width="2"/><path d="M42 94c7-27 29-46 56-53" stroke="#7fa6dd" stroke-width="2" stroke-dasharray="5 5"/><rect x="19" y="63" width="67" height="27" rx="6" fill="white" stroke="#cadcf5"/><text x="30" y="81" fill="#1c62d6" font-family="Consolas,monospace" font-size="12">learn()</text><rect x="162" y="113" width="62" height="27" rx="6" fill="white" stroke="#cadcf5"/><text x="174" y="131" fill="#087e80" font-family="Consolas,monospace" font-size="12">grasp</text><circle cx="143" cy="82" r="3" fill="#1c62d6"/></svg>`;
   function renderCourse() {
     const day=active() ? dayOf(active().day) : nextDay();
     const learned=Object.keys(state.cards).length, completed=Object.keys(state.completed).length;
     const dueCount=due().length;
     const range=routeRange ?? Math.floor((day.week-1)/4);
-    $('#main').innerHTML=`<section class="daily-entry" aria-label="今日 25 分钟"><div><strong>今日 25 分钟</strong><span>到期复习 · 14 天灵巧手抓握与接触控制</span></div><a href="daily.html">开始今日训练</a></section><section class="hero"><div><div class="eyebrow">把英语练进你的工程日常</div><h1>打出单词，也记住用法。</h1><p>从技术文档到灵巧手研究，把词汇放回熟悉的场景。<br>每天 ${state.settings.minutes} 分钟，练习拼写、搭配和准确表达。</p><div class="tags"><span class="tag">六级基础进阶</span><span class="tag">${D.items.length} 个词与短语</span><span class="tag">专业场景学习</span></div></div>${robot}</section>
-    <div class="stats"><div class="stat"><span>课程进度</span><strong>${completed}<small>/ ${D.days.length} 课</small></strong></div><div class="stat"><span>已练词汇</span><strong>${learned}<small>/ ${D.items.length}</small></strong></div><div class="stat"><span>到期复习</span><strong>${dueCount}<small>个词</small></strong></div></div>
-    <div class="section-heading"><h2>${active() ? '接着上次的进度' : '今天，从这里开始'}</h2>${dueCount?'<button class="text-button" data-action="review">只复习到期词</button>':'<span>按自己的节奏完成</span>'}</div>
+    $('#main').innerHTML=`<section class="course-feature" aria-labelledby="featured-title">
+      <div class="feature-copy">
+        <p class="feature-topic">14 天灵巧手英语</p>
+        <h1 id="featured-title">今日 25 分钟</h1>
+        <p class="feature-description">从稳定抓握到实验汇报，每天用一个场景练英语。</p>
+        <a class="primary feature-cta" href="daily.html">开始今日训练</a>
+        <p class="feature-method">到期复习、专业听读、口语复盘与写作</p>
+      </div>
+      <figure class="feature-art">
+        <img src="grasp-study.webp" width="1024" height="1024" alt="白色多指机械手抓握橙色方块的学习插画" fetchpriority="high">
+        <figcaption><span lang="en">grasp stability</span><small>抓握稳定性 · AI 插画</small></figcaption>
+      </figure>
+    </section>
+    <div class="stats"><div class="stat"><span>课程进度</span><strong>${completed}<small>/ ${D.days.length} 课</small></strong></div><div class="stat"><span>已练词汇</span><strong>${learned}<small>/ ${D.items.length}</small></strong></div><div class="stat"><span>打字课到期词</span><strong>${dueCount}<small>个词</small></strong></div></div>
+    <div class="section-heading"><h2>${active() ? '接着上次的进度' : '继续工程英语打字课'}</h2>${dueCount?'<button class="text-button" data-action="review">只复习到期词</button>':'<span>按自己的节奏完成</span>'}</div>
     <section class="today"><div><div class="day-label">第 ${day.number} 天 · ${day.review?'复习与应用':'5 个目标词'} · 约 ${state.settings.minutes} 分钟</div><h3>${escape(day.title)}</h3><p>${day.review?'回忆本周词汇，在自己的表达里重新使用。':'单词打字 → 常用搭配 → 情境例句 → 无提示回忆'}</p><div class="word-preview" lang="en">${day.review?'Recall. Connect. Put it into words.':day.items.map(i=>escape(i.word)).join(' / ')}</div></div><button class="primary" data-action="start" data-day="${day.number}">${active()?'继续学习':'开始今日学习'}</button></section>
     <div class="section-heading"><h2>专业英语学习路线</h2><label class="route-label" for="route-range">查看阶段 <select id="route-range" aria-label="课程阶段">${Array.from({length:Math.ceil(D.weeks.length/4)},(_,i)=>`<option value="${i}" ${i===range?'selected':''}>第 ${i*4+1} 至 ${Math.min(i*4+4,D.weeks.length)} 周</option>`).join('')}</select></label></div>
     <p class="route-overview">${D.weeks.length} 周 · ${D.days.filter(d=>!d.review).length} 课新词 · ${D.days.filter(d=>d.review).length} 课复习与应用。每课 5 个目标词，可随时暂停。</p>

@@ -21,7 +21,8 @@
   }
   function accountUI(){
    const host=panel.querySelector('#cloud-account');
-   if(!user){host.innerHTML=`<p>访客试学 · 记录保存在本机。登录后可在不同设备继续学习。</p><a id="cloud-signin" class="primary" target="_top" href="/signin-with-chatgpt?return_to=${encodeURIComponent(location.pathname)}">使用 ChatGPT 注册 / 登录</a>`;return;}
+   panel.dataset.mode=user?'account':'guest';
+   if(!user){host.innerHTML=`<a id="cloud-signin" class="primary" target="_top" href="/signin-with-chatgpt?return_to=${encodeURIComponent(location.pathname)}">ChatGPT 注册 / 登录</a>`;return;}
    host.innerHTML=`<details ${profile?'':'open'}><summary>${esc(profile?.displayName||user.email)} · ${esc(profile?.domain||'设置你的专业')}</summary><p>使用 ChatGPT 登录，首次保存资料即可建立个人学习档案。词库、阅读和草稿仅对你的账号开放。</p><form id="cloud-profile" class="cloud-fields"><label>显示名称<input id="cloud-name" maxlength="80" required value="${esc(profile?.displayName||'')}"></label><label>专业领域<input id="cloud-domain" list="cloud-domains" maxlength="100" required value="${esc(profile?.domain||'')}"><datalist id="cloud-domains">${['机器人与控制','软件工程','机械工程','医疗健康','金融商务','法律','学术研究'].map(d=>`<option value="${d}">`).join('')}</datalist></label><label>每日学习<select id="cloud-minutes">${[20,25,30].map(n=>`<option value="${n}" ${n===(profile?.minutes||25)?'selected':''}>${n} 分钟</option>`).join('')}</select></label><button type="submit">保存学习资料</button></form><p class="muted">专业字段用于个人分类；各专业内容由内置资料或你导入的词库提供。</p></details><div class="cloud-actions"><button id="cloud-sync">立即同步</button><button id="cloud-guest">导入本机访客记录</button><button id="cloud-export">导出当前记录</button><a id="cloud-signout" target="_top" href="/signout-with-chatgpt?return_to=${encodeURIComponent(location.pathname)}">退出登录</a></div>`;
    host.querySelector('#cloud-profile').onsubmit=async event=>{
     event.preventDefault();const button=event.submitter;button.disabled=true;
@@ -81,7 +82,7 @@
     if(!dirty){revision=remote.revision;apply(remote.data||config.empty());metadata();}
     status(dirty?'本机修改等待上传。':'已同步 · 当前账号的学习记录已恢复。');
    }catch(error){
-    if(!user){accountUI();status(error.status===401?'访客模式 · 登录后启用云同步。':'登录连接暂不可用，当前以访客模式学习。');}
+    if(!user){accountUI();status(error.status===401?'访客进度保存在本机。':'登录连接暂不可用，当前以访客模式学习。');}
     else status('云端暂不可用，当前账号的本机缓存仍可继续学习。');
    }finally{Cloud.ready=true;main.inert=false;config.onReady?.();if(dirty&&!conflict&&!identityLost)sync();}
   }
