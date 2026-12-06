@@ -6,9 +6,9 @@ const assets={};
 for(const entry of fs.readdirSync(dist,{withFileTypes:true})){
  if(entry.isFile()&&/\.(html|css|js|txt|json)$/.test(entry.name))assets['/'+entry.name]=fs.readFileSync(path.join(dist,entry.name),'utf8');
 }
-const validators=['engine.js','library.js'].map(f=>fs.readFileSync(path.join(dist,f),'utf8')).join('\n');
+const validators=['engine.js','library.js','daily-core.js'].map(f=>fs.readFileSync(path.join(dist,f),'utf8')).join('\n');
 const api=fs.readFileSync(path.join(root,'worker/ai.mjs'),'utf8')+'\n'+fs.readFileSync(path.join(root,'worker/api.mjs'),'utf8').replace("import {createAI} from './ai.mjs';",'');
-const source=`${validators}\n${api}\nconst api=createAPI({engine:globalThis.LearningEngine,library:globalThis.LexiLibrary,ids:${JSON.stringify(course.items.map(i=>i.id))},dayCount:${course.days.length}});
+const source=`${validators}\n${api}\nconst api=createAPI({engine:globalThis.LearningEngine,library:globalThis.LexiLibrary,daily:globalThis.LexiDaily,ids:${JSON.stringify(course.items.map(i=>i.id))},dayCount:${course.days.length}});
 const assets=${JSON.stringify(assets)};
 export default {async fetch(request,env){
  const url=new URL(request.url);

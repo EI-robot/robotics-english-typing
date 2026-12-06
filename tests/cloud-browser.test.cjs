@@ -11,7 +11,7 @@ before(async()=>{
  const {createAI}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../worker/ai.mjs')));
  const objects=new Map(),BUCKET={async put(k,body,meta){objects.set(k,{body,httpMetadata:meta.httpMetadata});},async get(k){return objects.get(k)||null;}};
  const ai=createAI({fetcher:async url=>{providerCalls++;if(url.includes('images/generations'))return Response.json({images:[{url:'https://s3.siliconflow.cn/test.png'}]});if(url.startsWith('https://s3.'))return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'),{headers:{'Content-Type':'image/png'}});return Response.json({choices:[{message:{content:'Use tracks with a singular subject. <img src=x onerror=alert(1)>'}}]});}});
- const api=createAPI({engine,library,ids:course.items.map(i=>i.id),dayCount:course.days.length,ai});
+ const api=createAPI({engine,library,daily:require('../dist/daily-core.js'),ids:course.items.map(i=>i.id),dayCount:course.days.length,ai});
  // Test-only identity boundary: cookie simulates two independent Sites-authenticated browsers.
  server=http.createServer(async(req,res)=>{
   if(req.url.startsWith('/api/')){const user=req.headers.cookie?.match(/test_user=([\w-]+)/)?.[1];const headers=new Headers(req.headers);if(user){headers.set('oai-authenticated-user-id',user);headers.set('oai-authenticated-user-email',user+'@example.test');}
@@ -24,6 +24,49 @@ before(async()=>{
 after(async()=>{await browser?.close();await new Promise(r=>server?server.close(r):r());sql?.close();});
 async function pageFor(user){const context=await browser.newContext();if(user)await context.addCookies([{name:'test_user',value:user,url:origin}]);const page=await context.newPage();await page.goto(origin+'/studio.html');return {context,page};}
 async function ready(page){await page.waitForFunction(()=>window.LexiCloud?.ready===true);}
+test('today grades only due cards in their existing records and resumes a completed theme lesson',async()=>{
+ const {page,context}=await pageFor();
+ const first=course.items[0], next=course.items[1];
+ const past={due:'2020-01-01',level:1,reviews:1,last:'2019-12-31'};
+ const original=engine.newState();original.cards[first.id]=past;original.cards[next.id]={...past,due:'2099-01-01'};
+ const studio=library.emptyStore();studio.progress['builtin:'+first.id]=past;
+ await page.evaluate(({original,studio})=>{localStorage.setItem('lexilab-engineering-english-v1',JSON.stringify(original));localStorage.setItem('lexilab-studio-v1',JSON.stringify(studio));},{original,studio});
+ await page.goto(origin);await page.getByRole('link',{name:'开始今日训练'}).click();await ready(page);
+ await page.getByRole('button',{name:'先复习一组'}).click();await page.locator('#daily-answer').fill(first.word);
+ await page.getByRole('button',{name:'检查答案',exact:true}).click();await page.getByRole('button',{name:'继续',exact:true}).click();
+ const graded=await page.evaluate(id=>[JSON.parse(localStorage.getItem('lexilab-engineering-english-v1')).cards[id],JSON.parse(localStorage.getItem('lexilab-studio-v1')).progress['builtin:'+id]],first.id);
+ assert.ok(graded.every(card=>card.level===2&&card.reviews===2));
+ assert.equal(await page.locator('#daily-review strong').textContent(),'0 项到期');
+ for(const [index,term] of require('../dist/hand-lessons.js')[0].terms.entries()){
+  const form=page.locator('.daily-spelling').nth(index);await form.locator('input').fill(term.word);await form.getByRole('button',{name:'检查',exact:true}).click();
+ }
+ await page.locator('#daily-quiz input').nth(1).check();await page.getByRole('button',{name:'检查理解',exact:true}).click();
+ await page.locator('#daily-spoke').check();await page.locator('#daily-draft').fill('The box slipped while the wrist accelerated.');
+ await page.getByRole('button',{name:'完成第 1 天'}).click();await page.reload();await ready(page);
+ assert.match(await page.locator('#daily-reading h2').textContent(),/第 2 天/);
+ await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await context.close();
+});
+test('today syncs a theme draft across devices and opens AI without sending it automatically',async()=>{
+ const {page,context}=await pageFor('daily-learner');
+ const original=engine.newState(),word=course.items[0];original.cards[word.id]={due:'2020-01-01',level:1,reviews:1,last:'2019-12-31'};
+ original.notes['1']='Leave the old note intact.';
+ assert.equal(await page.evaluate(async data=>(await fetch('/api/documents/course',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:0,data})})).status,original),200);
+ await page.goto(origin+'/daily.html');await ready(page);
+ await page.getByRole('button',{name:'先复习一组'}).click();await page.locator('#daily-answer').fill(word.word);
+ await page.getByRole('button',{name:'检查答案',exact:true}).click();await page.getByRole('button',{name:'继续',exact:true}).click();
+ const saved=await page.evaluate(async()=> (await (await fetch('/api/documents/course')).json()).data);
+ assert.equal(saved.cards[word.id].level,2);assert.equal(saved.notes['1'],original.notes['1']);
+ const draft='The hand held the box at a lower speed.';
+ await page.locator('#daily-draft').fill(draft);await page.waitForFunction(()=>document.querySelector('#cloud-status').textContent.includes('已同步'));
+ const second=await pageFor('daily-learner');await second.page.goto(origin+'/daily.html');await ready(second.page);
+ assert.equal(await second.page.locator('#daily-draft').inputValue(),draft);
+ const calls=providerCalls;
+ await second.page.getByRole('button',{name:'用 AI 检查草稿'}).click();
+ await second.page.locator('#ai-text').waitFor();assert.equal(await second.page.locator('#ai-text').inputValue(),draft);
+ assert.equal(await second.page.locator('#ai-action').inputValue(),'writing');assert.equal(providerCalls,calls);
+ await Promise.all([context.close(),second.context.close()]);
+});
 test('AI provides private feedback and image cards while guests cannot spend calls',async()=>{
  const guest=await pageFor();await ready(guest.page);assert.equal(await guest.page.locator('[data-tab="ai"]').count(),1,'AI navigation must exist');await guest.page.locator('[data-tab="ai"]').click();const beforeCalls=providerCalls;await guest.page.locator('#ai-text').fill('Help me practise an interview.');await guest.page.locator('#ai-send').click();assert.equal(providerCalls,beforeCalls);await guest.context.close();
  const {page,context}=await pageFor('ai-learner');const errors=[];page.on('pageerror',e=>errors.push(e.message));await ready(page);await page.locator('[data-tab="writing"]').click();await page.locator('#draft').fill('The controller track a trajectory.');await page.locator('[data-action="ai-writing"]').click();assert.equal(await page.locator('#ai-action').inputValue(),'writing');assert.equal(await page.locator('#ai-text').inputValue(),'The controller track a trajectory.');await page.locator('#ai-send').click();await page.waitForFunction(()=>document.querySelector('#ai-output').textContent.includes('Use tracks'));assert.equal(await page.locator('#ai-output img').count(),0);

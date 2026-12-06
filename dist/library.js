@@ -40,7 +40,7 @@
  }
  function selectPractice(words,progress,today,limit=5){
   const rank=w=>!progress[w.id]?1:progress[w.id].due<=today?0:2;
-  return [...words].sort((a,b)=>rank(a)-rank(b)||(progress[a.id]?.due||'').localeCompare(progress[b.id]?.due||'')).slice(0,limit);
+  return words.filter(w=>rank(w)<2).sort((a,b)=>rank(a)-rank(b)||(progress[a.id]?.due||'').localeCompare(progress[b.id]?.due||'')).slice(0,limit);
  }
  const api={parseImport,newWord,emptyStore,validStore,key,selectPractice};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.LexiLibrary=api;
 })(globalThis);

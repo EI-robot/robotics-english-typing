@@ -37,7 +37,7 @@
  function cardIllustration(word){try{const card=JSON.parse(store.drafts['ai:cards']||'[]').findLast(c=>c.word===word.word&&c.meaning===word.meaning&&c.domain===word.domain);if(!card||!/^[\da-f-]{36}$/i.test(card.imageId))return '';return `<img src="/api/ai/images/${card.imageId}" alt="词义联想插画" style="width:220px;max-width:100%;border-radius:12px">`;}catch{return '';}}
  function startCards(custom=false){queue=L.selectPractice(filtered().filter(w=>!custom||w.id.startsWith('custom:')),store.progress,E.dateKey(),5);cardIndex=0;assisted=false;answered=false;setTab('cards');}
  function renderCards(){
-  if(!queue.length){$('#studio-main').innerHTML='<h1>卡牌练习</h1><section class="panel"><p>先在专业词库中选择领域，点击“练习筛选结果”，或导入词库后练习自定义词。</p><button data-action="library">打开专业词库</button></section>';return;}
+  if(!queue.length){$('#studio-main').innerHTML='<h1>卡牌练习</h1><section class="panel"><p>当前筛选范围没有到期词或新词。可切换专业，或返回今日训练查看其他课程的复习安排。</p><button data-action="library">打开专业词库</button> <a href="daily.html">今日 25 分钟</a></section>';return;}
   if(cardIndex>=queue.length){$('#studio-main').innerHTML=`<h1>本组练习完成</h1><section class="panel"><p>完成 ${queue.length} 项，已按无提示作答或提示情况安排复习。进度保存在工作台备份中。</p><button data-action="library">返回词库</button></section>`;return;}
   const w=queue[cardIndex];$('#studio-main').innerHTML=`<h1>用得出来的专业词汇</h1><section class="panel flashcard"><p class="muted">${esc(w.domain)} · ${cardIndex+1} / ${queue.length}</p><p class="card-meaning">${esc(w.meaning)}</p><div id="card-answer" hidden>${cardIllustration(w)}<p class="card-word" lang="en">${esc(w.word)}</p><span class="ipa">${esc(w.ipa||'音标待补充')}</span><p>${esc(w.phrase||'')}</p><p lang="en">${esc(w.sentence||'')}</p><p>${esc(w.translation||'')}</p></div><label for="card-input">根据中文回忆英文</label><input id="card-input" autocomplete="off" spellcheck="false" placeholder="输入后按 Enter"><p id="answer-feedback" role="status"></p><div class="toolbar"><button data-action="reveal">翻面查看</button><button data-action="card-speak" disabled>听发音</button><button data-action="ai-card">制作图像卡牌</button><button class="primary" data-action="check-card">检查答案</button></div><p class="muted">查看英文、音标或发音后计为有提示练习。工作台练习单独记录，原课程进度保持原样。</p></section>`;
   $('#card-input').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();checkCard();}};$('#card-input').focus();
@@ -76,5 +76,17 @@
  $('#backup').onclick=()=>download('lexilab-studio-backup.json',JSON.stringify(store,null,2));
  $('#restore').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5000000)throw new Error('备份过大');const data=JSON.parse(await file.text());if(!L.validStore(data))throw new Error('不是有效的工作台备份');if(!confirm('恢复将替换当前工作台内容，原课程记录不受影响。建议先备份。继续？'))return;stop();store=data;storageBlocked=false;save();queue=[];setTab('library');msg('工作台备份已恢复。');}catch(error){msg('未恢复：'+error.message);}e.target.value='';};
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});window.addEventListener('pagehide',()=>{stop();if(audioURL)URL.revokeObjectURL(audioURL);});if('speechSynthesis'in window)speechSynthesis.getVoices();setTab('library');
- cloudController=window.LexiCloud?.attach({kind:'studio',key:KEY,main:'#studio-main',empty:L.emptyStore,getState:()=>store,validate:L.validStore,apply(data,key){stop();KEY=key;store=data;storageBlocked=false;selectedReading=store.selectedReading||'';queue=[];setTab(tab==='cards'?'library':tab);}});
+ function openDailyHandoff(){
+  if(new URLSearchParams(location.search).get('from')!=='daily')return;
+  let handoff;
+  try{
+   handoff=JSON.parse(sessionStorage.getItem('lexilab-daily-ai')||'null');
+   sessionStorage.removeItem('lexilab-daily-ai');
+  }catch{return;}
+  const owner=window.LexiCloud.user?.id;
+  if(!owner||handoff?.owner!==owner||Date.now()-handoff.at>300000||!['dialogue','writing'].includes(handoff.action)||typeof handoff.text!=='string'||handoff.text.length>4000)return;
+  aiLaunch={action:handoff.action,text:handoff.text,domain:'灵巧手与接触控制',freshDialogue:handoff.action==='dialogue'};
+  setTab('ai');
+ }
+ cloudController=window.LexiCloud?.attach({kind:'studio',key:KEY,main:'#studio-main',empty:L.emptyStore,getState:()=>store,validate:L.validStore,apply(data,key){stop();KEY=key;store=data;storageBlocked=false;selectedReading=store.selectedReading||'';queue=[];setTab(tab==='cards'?'library':tab);},onReady:openDailyHandoff});
 })();

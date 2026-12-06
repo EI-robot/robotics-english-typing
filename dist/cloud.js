@@ -83,7 +83,7 @@
    }catch(error){
     if(!user){accountUI();status(error.status===401?'访客模式 · 登录后启用云同步。':'登录连接暂不可用，当前以访客模式学习。');}
     else status('云端暂不可用，当前账号的本机缓存仍可继续学习。');
-   }finally{Cloud.ready=true;main.inert=false;if(dirty&&!conflict&&!identityLost)sync();}
+   }finally{Cloud.ready=true;main.inert=false;config.onReady?.();if(dirty&&!conflict&&!identityLost)sync();}
   }
   window.addEventListener('online',()=>sync());
   window.addEventListener('pagehide',()=>{if(dirty&&!conflict)sync();});

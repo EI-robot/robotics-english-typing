@@ -13,7 +13,7 @@ async function readJSON(request) {
  const bytes=new Uint8Array(size);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw {status:400};}
 }
-export function createAPI({engine,library,ids,dayCount,ai=createAI()}) {
+export function createAPI({engine,library,daily,ids,dayCount,ai=createAI()}) {
  return async function api(request,env) {
   const url=new URL(request.url),path=url.pathname;
   const id=request.headers.get('oai-authenticated-user-id'),email=request.headers.get('oai-authenticated-user-email');
@@ -37,15 +37,15 @@ export function createAPI({engine,library,ids,dayCount,ai=createAI()}) {
     await env.DB.prepare('INSERT INTO learner_profiles (user_id, display_name, domain, minutes, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name, domain=excluded.domain, minutes=excluded.minutes, updated_at=excluded.updated_at').bind(id,profile.displayName,profile.domain,profile.minutes,new Date().toISOString()).run();
     return json({profile});
    }
-   const kind=path.match(/^\/api\/documents\/(course|studio)$/)?.[1];
-   if(!kind)return json({error:'not_found'},404);
+   const kind=path.match(/^\/api\/documents\/(course|studio|daily)$/)?.[1];
+   if(!kind||(kind==='daily'&&!daily))return json({error:'not_found'},404);
    if(request.method==='GET'){
     const row=await env.DB.prepare('SELECT payload, revision, updated_at AS updatedAt FROM learning_documents WHERE user_id = ? AND kind = ?').bind(id,kind).first();
     return json(row?{data:JSON.parse(row.payload),revision:row.revision,updatedAt:row.updatedAt}:{data:null,revision:0,updatedAt:null});
    }
    const body=await readJSON(request);
    if(!body||!Number.isSafeInteger(body.revision)||body.revision<0)return json({error:'invalid_revision'},400);
-   const valid=kind==='studio'?library.validStore(body.data):engine.validateState(body.data,ids,dayCount);
+   const valid=kind==='daily'?daily.valid(body.data):kind==='studio'?library.validStore(body.data):engine.validateState(body.data,ids,dayCount);
    if(!valid)return json({error:'invalid_document'},400);
    const payload=JSON.stringify(body.data),now=new Date().toISOString();
    const result=body.revision===0

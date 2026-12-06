@@ -1,0 +1,34 @@
+.daily-page .studio-header nav { display:flex; flex-wrap:wrap; gap:16px; }
+.daily-page #daily-main { margin:0 auto; width:100%; }
+.daily-page h1 { margin:0 0 8px; }
+.daily-page h2 { margin-top:0; }
+.daily-page .daily-intro { color:var(--muted); line-height:1.7; }
+.daily-plan { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:22px 0; }
+.daily-plan a { padding:14px 12px; background:#fff; border:1px solid var(--line); border-radius:10px; text-decoration:none; display:grid; gap:5px; }
+.daily-plan a strong { font-size:1.1rem; }
+.daily-plan a span { color:var(--muted); font-size:.9rem; }
+.daily-page .daily-tabs { display:grid; grid-template-columns:repeat(auto-fit,minmax(58px,1fr)); gap:8px; margin:14px 0 0; }
+.daily-tabs button[aria-current="step"] { background:var(--blue); color:#fff; }
+.daily-page .daily-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.daily-page .daily-grid .panel { margin:0; }
+.daily-page .daily-wide { grid-column:1/-1; }
+.daily-page .daily-grid ul { padding-left:24px; }
+.daily-page .daily-term { font-weight:700; margin:12px 0; overflow-wrap:anywhere; }
+.daily-page .daily-spelling { margin:12px 0; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.daily-page .daily-spelling:last-child { border-bottom:0; }
+.daily-page .daily-spelling label, .daily-page .daily-check { display:block; margin:8px 0; }
+.daily-page .daily-feedback { min-height:1.6em; color:#30568b; line-height:1.6; }
+.daily-page .daily-notice { color:#765012; background:#fff5dd; border-radius:8px; padding:12px; }
+.daily-page .daily-summary { display:flex; align-items:center; flex-wrap:wrap; gap:20px; }
+.daily-page .daily-review-form input { width:min(100%,400px); }
+.daily-page .daily-question { border:0; padding:0; }
+.daily-page .daily-question label { display:block; margin:8px 0; cursor:pointer; }
+.daily-entry { margin:14px 0 22px; padding:16px; background:#eaf3ff; border:1px solid #c6d9f4; border-radius:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.daily-entry strong { display:block; margin-bottom:3px; color:#183e71; }
+.daily-entry span { font-size:.9rem; }
+.daily-entry a { padding:10px 14px; border-radius:8px; background:var(--blue); color:white; text-decoration:none; }
+.studio-header a.daily-link { font-weight:700; }
+@media (max-width:680px) {
+  .daily-page .daily-grid { grid-template-columns:1fr; }
+  .daily-plan { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
