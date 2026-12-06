@@ -25,11 +25,15 @@ test('daily quota reservation is atomic and invalid prompts never call the provi
  const results=await Promise.all([request(task),request({...task,requestId:'4ee34c09-38d4-4646-a0a2-62c3c0223a62'})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,429]);assert.equal(calls,1);
 });
 test('generated illustrations are stored privately and cannot be read by another account',async()=>{
- const {request,objects}=await setup(async(url)=>url.includes('images/generations')?Response.json({images:[{url:'https://s3.siliconflow.cn/example.png'}]}):new Response(new Uint8Array([137,80,78,71]),{headers:{'Content-Type':'image/png'}}));
+ const {request,objects}=await setup(async(url)=>url.includes('images/generations')?Response.json({images:[{url:'https://s3.siliconflow.cn/example.png'}]}):new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{headers:{'Content-Type':'image/png'}}));
  const response=await request({...task,action:'image',word:'grasp',meaning:'抓握'});assert.equal(response.status,200);const data=await response.json();assert.ok(data.imageId);assert.equal(objects.size,1);
  assert.equal((await request(null,'alice','/api/ai/images/'+data.imageId,'GET')).status,200);assert.equal((await request(null,'bob','/api/ai/images/'+data.imageId,'GET')).status,404);
 });
 test('provider failures are sanitized and untrusted image URLs are rejected',async()=>{
  const {request}=await setup(async()=>new Response('test-secret-value',{status:401}));const response=await request(task);assert.equal(response.status,502);assert.ok(!(await response.text()).includes('test-secret-value'));
  const second=await setup(async()=>Response.json({images:[{url:'http://127.0.0.1/private'}]}));assert.equal((await second.request({...task,action:'image',word:'grasp',meaning:'抓握'})).status,502);
+});
+test('valid PNG illustrations with generic object-storage content type are accepted',async()=>{
+ const {request}=await setup(async(url)=>url.includes('images/generations')?Response.json({images:[{url:'https://s3.siliconflow.cn/example.png'}]}):new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{headers:{'Content-Type':'application/octet-stream'}}));
+ assert.equal((await request({...task,action:'image',word:'grasp',meaning:'抓握'})).status,200);
 });

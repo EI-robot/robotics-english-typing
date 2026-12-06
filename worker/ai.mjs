@@ -65,9 +65,11 @@ export function createAI({fetcher=(...args)=>fetch(...args)}={}){
     if(kind==='image'){
      let url;try{url=new URL(generated.images?.[0]?.url);}catch{throw {code:'invalid_image_response'};}
      if(url.protocol!=='https:'||url.username||url.password||!['s3.siliconflow.cn','s3.siliconflow.com'].includes(url.hostname))throw {code:'invalid_image_response'};
-     const image=await fetcher(url.href,{redirect:'error',signal:AbortSignal.timeout(25000)}),type=image.headers.get('content-type')?.split(';')[0];
-     if(!image.ok||!['image/png','image/jpeg','image/webp'].includes(type))throw {code:'image_download_failed'};
-     const imageId=crypto.randomUUID();await env.BUCKET.put(objectKey(imageId),await aiBytes(image),{httpMetadata:{contentType:type}});
+     const image=await fetcher(url.href,{redirect:'error',signal:AbortSignal.timeout(25000)});
+     if(!image.ok)throw {code:'image_download_failed'};
+     const bytes=await aiBytes(image),type=bytes.length>=8&&[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':null;
+     if(!type)throw {code:'image_download_failed'};
+     const imageId=crypto.randomUUID();await env.BUCKET.put(objectKey(imageId),bytes,{httpMetadata:{contentType:type}});
      result={imageId,word:input.word,meaning:input.meaning,domain:input.domain,model};
     }else{const text=generated.choices?.[0]?.message?.content;if(typeof text!=='string'||!text.trim()||text.length>16000)throw {code:'invalid_text_response'};result={text:text.trim(),model};}
     await env.DB.prepare("UPDATE ai_jobs SET state = 'done', result = ? WHERE user_id = ? AND request_id = ?").bind(JSON.stringify(result),userId,input.requestId).run();return aiJSON(result);
